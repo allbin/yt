@@ -57,4 +57,14 @@ type API interface {
 	UpdateArticle(id string, u ArticleUpdate) error
 	DeleteArticle(id string) error
 	History(id string) ([]HistoryEntry, error)
+	ListWhiteboards() ([]Whiteboard, error)
+	GetWhiteboard(ref string) (*Whiteboard, error)
+	CreateWhiteboard(name string) (*Whiteboard, error)
+	RenameWhiteboard(id, name string) error
+	DeleteWhiteboard(id string) error
+	AddCard(boardID string, n NewCard) (*WhiteboardCard, error)
+	UpdateCard(boardID, cardID string, u CardUpdate) error
+	RemoveCard(boardID, cardID string) error
+	AddArrow(boardID, from, to string, both bool) (*WhiteboardArrow, error)
+	RemoveArrow(boardID, arrowID string) error
 }

@@ -84,6 +84,17 @@ func setupTest(t *testing.T, api youtrack.API) func(args ...string) (string, err
 		historyFull = false
 		historyKinds = nil
 		articleDeleteYes = false
+		whiteboardDeleteYes = false
+		wbAddIssues = nil
+		wbAddArticles = nil
+		wbAddPlain = false
+		wbAddNote = ""
+		wbAddAt = ""
+		wbAddFrom = ""
+		wbEditText = ""
+		wbEditNote = ""
+		wbEditAt = ""
+		wbConnectBoth = false
 		// Reset cobra's Changed state on all flags.
 		rootCmd.Flags().VisitAll(func(f *pflag.Flag) { f.Changed = false })
 		rootCmd.PersistentFlags().VisitAll(func(f *pflag.Flag) { f.Changed = false })

@@ -1,0 +1,212 @@
+package cmd
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/allbin/yt/internal/youtrack"
+)
+
+// fakeWhiteboards mimics /api/planningCanvases for one board, 579-1 "Plan",
+// in the API's own shapes: cards with nodeType, ticket and label; links with
+// type, linkPrototype and source/target cards. Like the real server it
+// accepts a second card for an issue already on the board and a second arrow
+// between the same cards.
+type fakeWhiteboards struct {
+	t      *testing.T
+	cards  []map[string]any
+	links  []map[string]any
+	nextID int
+}
+
+func newFakeWhiteboards(t *testing.T) (*fakeWhiteboards, youtrack.API) {
+	t.Helper()
+	f := &fakeWhiteboards{t: t, nextID: 100}
+	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(srv.Close)
+	return f, youtrack.NewClient(srv.URL, "token")
+}
+
+func (f *fakeWhiteboards) id() string {
+	f.nextID++
+	return fmt.Sprintf("576-%d", f.nextID)
+}
+
+func (f *fakeWhiteboards) addNote(text string, x, y float64) string {
+	id := f.id()
+	f.cards = append(f.cards, map[string]any{"id": id, "nodeType": map[string]any{"id": "CardNode"}, "label": text, "x": x, "y": y})
+	return id
+}
+
+func (f *fakeWhiteboards) addIssue(issue string, x, y float64) string {
+	id := f.id()
+	f.cards = append(f.cards, map[string]any{"id": id, "nodeType": map[string]any{"id": "TicketNode"},
+		"ticket": map[string]any{"idReadable": issue, "summary": "Summary of " + issue}, "x": x, "y": y})
+	return id
+}
+
+func (f *fakeWhiteboards) addLink(from, to, kind, linkType string) string {
+	id := "580-" + f.id()
+	l := map[string]any{"id": id, "type": map[string]any{"id": kind},
+		"sourceCard": map[string]any{"id": from}, "targetCard": map[string]any{"id": to}}
+	if linkType != "" {
+		l["linkPrototype"] = map[string]any{"name": linkType, "sourceToTarget": "is required for"}
+	}
+	f.links = append(f.links, l)
+	return id
+}
+
+func (f *fakeWhiteboards) serve(w http.ResponseWriter, r *http.Request) {
+	const board = "/api/planningCanvases/579-1"
+	path := r.URL.Path
+	switch {
+	case r.Method == http.MethodGet && path == "/api/planningCanvases":
+		f.write(w, []map[string]any{{"id": "579-1", "name": "Plan"}, {"id": "579-2", "name": "Retro"}})
+	case r.Method == http.MethodGet && path == board:
+		f.write(w, map[string]any{"id": "579-1", "name": "Plan", "cards": f.cards, "links": f.links})
+	case r.Method == http.MethodPost && path == board+"/cards":
+		var body map[string]any
+		f.decode(r, &body)
+		body["id"] = f.id()
+		if t, ok := body["ticket"].(map[string]any); ok {
+			t["summary"] = "Summary of " + t["idReadable"].(string)
+		}
+		f.cards = append(f.cards, body)
+		f.write(w, body)
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, board+"/cards/"):
+		id := strings.TrimPrefix(path, board+"/cards/")
+		f.cards = deleteByID(f.cards, id)
+		var kept []map[string]any
+		for _, l := range f.links {
+			if l["sourceCard"].(map[string]any)["id"] != id && l["targetCard"].(map[string]any)["id"] != id {
+				kept = append(kept, l)
+			}
+		}
+		f.links = kept
+	case r.Method == http.MethodPost && path == board+"/links":
+		var body map[string]any
+		f.decode(r, &body)
+		body["id"] = "580-" + f.id()
+		f.links = append(f.links, body)
+		f.write(w, body)
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, board+"/links/"):
+		f.links = deleteByID(f.links, strings.TrimPrefix(path, board+"/links/"))
+	default:
+		f.t.Errorf("unexpected request %s %s", r.Method, path)
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func deleteByID(items []map[string]any, id string) []map[string]any {
+	var kept []map[string]any
+	for _, it := range items {
+		if it["id"] != id {
+			kept = append(kept, it)
+		}
+	}
+	return kept
+}
+
+func (f *fakeWhiteboards) decode(r *http.Request, v any) {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fakeWhiteboards) write(w http.ResponseWriter, v any) {
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestWhiteboardAddFromPlacesRightAndConnects(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	start := f.addNote("Ship the API", 0, 0)
+	run := setupTest(t, api)
+
+	if _, err := run("wb", "add", "plan", "--issue", "ax-1", "--issue", "AX-2", "--from", "ship"); err != nil {
+		t.Fatal(err)
+	}
+
+	added := f.cards[1:]
+	if len(added) != 2 || len(f.links) != 2 {
+		t.Fatalf("added %d cards and %d arrows, want 2 and 2", len(added), len(f.links))
+	}
+	first, second := added[0], added[1]
+	if first["ticket"].(map[string]any)["idReadable"] != "AX-1" {
+		t.Errorf("first card = %v, want issue AX-1", first["ticket"])
+	}
+	// Both sit right of the start card, the second below the first.
+	if first["x"].(float64) <= 240 || second["x"] != first["x"] || second["y"].(float64) <= first["y"].(float64) {
+		t.Errorf("placed at %v,%v and %v,%v; want a column right of the start card", first["x"], first["y"], second["x"], second["y"])
+	}
+	for i, l := range f.links {
+		if l["sourceCard"].(map[string]any)["id"] != start || l["targetCard"].(map[string]any)["id"] != added[i]["id"] {
+			t.Errorf("arrow %d = %v, want from %s to %s", i, l, start, added[i]["id"])
+		}
+	}
+}
+
+func TestWhiteboardAddRefusesIssueOnBoard(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	f.addIssue("AX-1", 0, 0)
+	run := setupTest(t, api)
+
+	_, err := run("wb", "add", "579-1", "--issue", "AX-2", "--issue", "ax-1")
+	if err == nil || !strings.Contains(err.Error(), "already on Plan") {
+		t.Errorf("err = %v, want AX-1 refused as already on the board", err)
+	}
+	if len(f.cards) != 1 {
+		t.Errorf("board has %d cards, want nothing added", len(f.cards))
+	}
+}
+
+func TestWhiteboardConnectRefusesSecondArrow(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	a, b := f.addNote("A", 0, 0), f.addNote("B", 400, 0)
+	f.addLink(b, a, "ONE_WAY", "")
+	run := setupTest(t, api)
+
+	if _, err := run("wb", "connect", "Plan", "A", "B"); err == nil || !strings.Contains(err.Error(), "already connected") {
+		t.Errorf("err = %v, want refused", err)
+	}
+	if len(f.links) != 1 {
+		t.Errorf("%d arrows, want 1", len(f.links))
+	}
+}
+
+func TestWhiteboardDisconnectLeavesIssueLink(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	a, b := f.addIssue("AX-1", 0, 0), f.addIssue("AX-2", 500, 0)
+	f.addLink(a, b, "PROTOTYPED", "Depend")
+	run := setupTest(t, api)
+
+	_, err := run("wb", "disconnect", "Plan", "AX-1", "AX-2")
+	if err == nil || !strings.Contains(err.Error(), `yt unlink AX-1 "is required for" AX-2`) {
+		t.Errorf("err = %v, want a pointer to yt unlink", err)
+	}
+	if len(f.links) != 1 {
+		t.Errorf("%d arrows, want the issue link kept", len(f.links))
+	}
+}
+
+func TestWhiteboardViewNamesArrowEnds(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	a, b := f.addNote("Ship the API", 0, 0), f.addIssue("AX-2", 400, 0)
+	f.addLink(a, b, "TWO_WAY", "")
+	run := setupTest(t, api)
+
+	out, err := run("wb", "Plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"AX-2 Summary of AX-2", "Ship the API <-> AX-2"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}

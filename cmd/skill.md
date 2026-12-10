@@ -289,6 +289,50 @@ When presenting an article, lead with ID and title, then parent and project,
 then the content; list mentioned issues with their summaries when they
 matter to the question.
 
+## Whiteboards
+
+A whiteboard is a canvas of cards joined by arrows. A card is a note (text in
+a box, with an optional longer note), a free text label (`--plain`), an
+existing issue or an existing article. `yt wb` is short for `yt whiteboard`.
+
+```bash
+yt wb list [name] --json                    # whiteboards you can open: id, name, owner
+yt wb <board> --json                        # cards (id, kind, text, note, issue, article, x, y) and arrows (from, to, both, linkType)
+yt wb create "Name"
+yt wb add <board> "Text" [--note "detail"] [--plain] [--at X,Y | --from CARD]
+yt wb add <board> --issue PROJ-1 --issue PROJ-2 [--article PROJ-A-3] [--from CARD]
+yt wb edit <board> <card> [--text "new"] [--note "new" | --note ""] [--at X,Y]
+yt wb remove <board> <card>...
+yt wb connect <board> <from> <to> [--both]
+yt wb disconnect <board> <card> <card>
+yt wb rename <board> "New name"
+yt wb delete <board> --yes
+```
+
+A board is its name (a unique part works), id (`579-1`) or URL. A card is its
+card id (`576-12`), the issue or article ID it shows, its whole text, or a
+unique part of its text.
+
+Placement: X grows right, Y grows down, and a position is the card's top-left
+corner. `--from CARD` puts the new cards right of that card, stacked down past
+taken space, each with an arrow from it: use it to build a flow or a tree one
+level at a time. Without `--at` or `--from`, cards go under everything on the
+board. Read the board first when exact layout matters.
+
+An arrow with a `linkType` is an issue link: YouTrack draws it by itself
+between two issue cards whose issues are linked. Make and remove those with
+`yt link` / `yt unlink`, never with `connect` / `disconnect`. `add` refuses an
+issue or article already on the board, and `connect` refuses a second arrow
+between the same cards.
+
+Removing an issue card leaves the issue and its links untouched. Removing a
+note card loses its text, and `delete` drops every card: ask the user before
+removing cards or deleting a whiteboard you did not create in this session.
+
+Whiteboards are not in YouTrack's published API; yt uses the web app's
+endpoints. If a whiteboard command fails with a 404 or an unexpected error
+while others work, JetBrains may have changed them: say so.
+
 ## Git branches
 
 ```bash
