@@ -1,5 +1,6 @@
-# short git sha, plus -dirty when the working tree has uncommitted changes
-version := `git rev-parse --short HEAD 2>/dev/null || echo unknown` + `test -z "$(git status --porcelain 2>/dev/null)" || echo -dirty`
+# the release tag (v0.1.0), or tag-commits-gsha after it, or the short sha
+# before any tag; -dirty when the working tree has uncommitted changes
+version := `git describe --tags --always --dirty 2>/dev/null || echo unknown`
 ldflags := "-X github.com/allbin/yt/internal/version.version=" + version
 
 default:
