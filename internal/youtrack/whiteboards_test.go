@@ -12,6 +12,7 @@ func TestFindCard(t *testing.T) {
 		{ID: "576-3", Kind: CardIssue, Issue: &CardEntity{IDReadable: "AX-12"}},
 		{ID: "576-4", Kind: CardText, Text: "Migrate clients"},
 		{ID: "576-5", Kind: CardNote, Text: "Migrate servers"},
+		{ID: "576-6", Kind: CardWidget, Widget: &BoardWidget{ID: "276-5", Name: "Issue List"}},
 	}}
 	tests := []struct {
 		ref     string
@@ -25,6 +26,7 @@ func TestFindCard(t *testing.T) {
 		{ref: "the api", want: "576-1"}, // the only card with this part
 		{ref: "migrate", wantErr: "matches 2 cards"},
 		{ref: "nothing", wantErr: "no card"},
+		{ref: "issue list", m: MatchWhole, want: "576-6"},
 		// Commands that delete take no part: "Ship" must not reach "Ship v2"
 		// once "Ship" is gone.
 		{ref: "the api", m: MatchWhole, wantErr: "no card"},
@@ -93,5 +95,15 @@ func TestNoteHeightCountsLineBreaks(t *testing.T) {
 	_, threeLines := defaultSize(CardNote, "a\nb\nc", "")
 	if threeLines != oneLine+2*noteLineHeight {
 		t.Errorf("three short lines = %g high, want %g", threeLines, oneLine+2*noteLineHeight)
+	}
+}
+
+func TestWidgetSettings(t *testing.T) {
+	// An issue list's settings as YouTrack stores them: the widget's config is
+	// a JSON string inside the JSON.
+	settings := `{"customWidgetConfig":"{\"search\":\"#Unresolved\",\"context\":{\"shortName\":\"FB\",\"query\":\"project: Färdbevis\"},\"title\":\"Open\",\"refreshPeriod\":600}"}`
+	title, query := widgetSettings(settings)
+	if title != "Open" || query != "project: Färdbevis #Unresolved" {
+		t.Errorf("title %q, query %q", title, query)
 	}
 }

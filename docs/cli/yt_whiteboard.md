@@ -13,9 +13,11 @@ whiteboard has it), an id (579-1) or a whiteboard URL
 (https://<host>/whiteboards/579-1).
 
 A card is a note (text in a box), a free text label, an existing issue or an
-existing article. Commands that take a card accept its card id (576-12), the
-issue or article ID it shows (PROJ-12), its whole text, or a part of the
-text only one card has.
+existing article. Widgets added in YouTrack, such as an issue list, show with
+their name and query; yt can move and remove them, not add them. Commands
+that take a card accept its card id (576-12), the issue or article ID it
+shows (PROJ-12), its whole text or widget name, or a part of the text only
+one card has; commands that remove take the whole text only.
 
 An arrow is plain (one way or both ways) or an issue link. YouTrack draws an
 issue link between two issue cards on the board by itself; create and remove

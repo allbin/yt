@@ -293,7 +293,9 @@ matter to the question.
 
 A whiteboard is a canvas of cards joined by arrows. A card is a note (text in
 a box, with an optional longer note), a free text label (`--plain`), an
-existing issue or an existing article. `yt wb` is short for `yt whiteboard`.
+existing issue or an existing article. Widgets placed in YouTrack (an issue
+list, a calendar) show with their name and query; yt moves and removes them
+but does not add them. `yt wb` is short for `yt whiteboard`.
 
 ```bash
 yt wb list [name] --json                    # whiteboards you can open: id, name, owner

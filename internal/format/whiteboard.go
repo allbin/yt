@@ -98,6 +98,15 @@ func cardLine(c youtrack.WhiteboardCard) string {
 		return entity(c.Issue, "issue")
 	case c.Article != nil:
 		return entity(c.Article, "article")
+	case c.Widget != nil:
+		s := StyleDim.Render("widget ") + StyleBold.Render(cmp.Or(c.Widget.Name, c.Widget.ID))
+		if c.Widget.Title != "" {
+			s += " " + c.Widget.Title
+		}
+		if c.Widget.Query != "" {
+			s += " " + StyleDim.Render(c.Widget.Query)
+		}
+		return s
 	case c.Kind == youtrack.CardNote:
 		return c.Text
 	}

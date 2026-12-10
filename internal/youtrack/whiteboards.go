@@ -3,8 +3,10 @@ package youtrack
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -58,16 +60,17 @@ func kindOf(nodeType string) CardKind {
 // WhiteboardCard is one card. X and Y are its top-left corner on the canvas;
 // a Width or Height of 0 means the card sizes itself.
 type WhiteboardCard struct {
-	ID      string      `json:"id"`
-	Kind    CardKind    `json:"kind"`
-	Text    string      `json:"text,omitempty"`
-	Note    string      `json:"note,omitempty"`
-	Issue   *CardEntity `json:"issue,omitempty"`
-	Article *CardEntity `json:"article,omitempty"`
-	X       float64     `json:"x"`
-	Y       float64     `json:"y"`
-	Width   float64     `json:"width,omitempty"`
-	Height  float64     `json:"height,omitempty"`
+	ID      string       `json:"id"`
+	Kind    CardKind     `json:"kind"`
+	Text    string       `json:"text,omitempty"`
+	Note    string       `json:"note,omitempty"`
+	Issue   *CardEntity  `json:"issue,omitempty"`
+	Article *CardEntity  `json:"article,omitempty"`
+	Widget  *BoardWidget `json:"widget,omitempty"`
+	X       float64      `json:"x"`
+	Y       float64      `json:"y"`
+	Width   float64      `json:"width,omitempty"`
+	Height  float64      `json:"height,omitempty"`
 }
 
 // CardEntity is the issue or article a card shows.
@@ -77,8 +80,17 @@ type CardEntity struct {
 	Resolved   bool   `json:"resolved,omitempty"`
 }
 
+// BoardWidget is a dashboard widget placed on the board, such as an issue
+// list. Title and Query come from its settings, where the widget has them.
+type BoardWidget struct {
+	ID    string `json:"id"`             // the widget's id, such as 276-5
+	Name  string `json:"name,omitempty"` // such as "Issue List"
+	Title string `json:"title,omitempty"`
+	Query string `json:"query,omitempty"`
+}
+
 // Name is how the card is referred to in one line: the issue or article ID,
-// or its text.
+// its text, or the widget's name.
 func (c WhiteboardCard) Name() string {
 	switch {
 	case c.Issue != nil:
@@ -87,6 +99,8 @@ func (c WhiteboardCard) Name() string {
 		return c.Article.IDReadable
 	case c.Text != "":
 		return c.Text
+	case c.Widget != nil && c.Widget.Name != "":
+		return c.Widget.Name
 	}
 	return string(c.Kind) + " " + c.ID
 }
@@ -142,6 +156,10 @@ type rawCard struct {
 	Height      float64  `json:"height"`
 	Ticket      *rawItem `json:"ticket"`
 	Article     *rawItem `json:"article"`
+	Widget      *struct {
+		Widget   idRef  `json:"widget"`
+		Settings string `json:"settings"`
+	} `json:"widgetEmbedding"`
 }
 
 type rawItem struct {
@@ -166,7 +184,7 @@ type rawLink struct {
 const (
 	whiteboardBasicFields = "id,name,owner(login,fullName),pinned"
 	whiteboardCardFields  = "id,nodeType(id),label,description,x,y,width,height," +
-		"ticket(idReadable,summary,resolved),article(idReadable,summary)"
+		"ticket(idReadable,summary,resolved),article(idReadable,summary),widgetEmbedding(widget(id),settings)"
 	whiteboardLinkFields = "id,type(id),linkPrototype(name,sourceToTarget),sourceCard(id),targetCard(id)"
 	whiteboardFields     = whiteboardBasicFields +
 		",cards(" + whiteboardCardFields + "),links(" + whiteboardLinkFields + ")"
@@ -197,7 +215,76 @@ func (r rawCard) card() WhiteboardCard {
 	if r.Article != nil {
 		c.Article = r.Article.entity()
 	}
+	if r.Widget != nil {
+		c.Widget = &BoardWidget{ID: r.Widget.Widget.ID}
+		c.Widget.Title, c.Widget.Query = widgetSettings(r.Widget.Settings)
+	}
 	return c
+}
+
+// widgetSettings reads a widget's title and query from its settings: JSON
+// holding the widget's own config as a JSON string. An issue list keeps its
+// project in context and extra search text in search. Settings it cannot
+// read give nothing; the widget is still shown by name.
+func widgetSettings(settings string) (title, query string) {
+	var outer struct {
+		Config string `json:"customWidgetConfig"`
+	}
+	if json.Unmarshal([]byte(settings), &outer) != nil || outer.Config == "" {
+		return "", ""
+	}
+	var cfg struct {
+		Title   string `json:"title"`
+		Search  string `json:"search"`
+		Context *struct {
+			Query string `json:"query"`
+		} `json:"context"`
+	}
+	if json.Unmarshal([]byte(outer.Config), &cfg) != nil {
+		return "", ""
+	}
+	var parts []string
+	if cfg.Context != nil && cfg.Context.Query != "" {
+		parts = append(parts, cfg.Context.Query)
+	}
+	if cfg.Search != "" {
+		parts = append(parts, cfg.Search)
+	}
+	return cfg.Title, strings.Join(parts, " ")
+}
+
+// nameWidgets fills in the names of the widgets on the board from the list
+// of installed widgets. The list sits under /api/admin; where the user may
+// not read it, widgets keep their ids alone.
+func (c *Client) nameWidgets(wb *Whiteboard) error {
+	if !slices.ContainsFunc(wb.Cards, func(card WhiteboardCard) bool { return card.Widget != nil }) {
+		return nil
+	}
+	data, err := c.get("/api/admin/widgets/general", url.Values{"fields": {"id,name"}, "$top": {"-1"}})
+	if hasStatus(err, http.StatusForbidden) || isNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("list widgets: %w", err)
+	}
+	var widgets []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &widgets); err != nil {
+		return fmt.Errorf("parse widgets: %w", err)
+	}
+	for _, card := range wb.Cards {
+		if card.Widget == nil {
+			continue
+		}
+		for _, w := range widgets {
+			if w.ID == card.Widget.ID {
+				card.Widget.Name = w.Name
+			}
+		}
+	}
+	return nil
 }
 
 func (r rawItem) entity() *CardEntity {
@@ -276,7 +363,11 @@ func (c *Client) GetWhiteboard(ref string, m Match) (*Whiteboard, error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return nil, fmt.Errorf("parse whiteboard: %w", err)
 	}
-	return r.whiteboard(), nil
+	wb := r.whiteboard()
+	if err := c.nameWidgets(wb); err != nil {
+		return nil, err
+	}
+	return wb, nil
 }
 
 func (c *Client) whiteboardID(ref string, m Match) (string, error) {
@@ -506,8 +597,8 @@ func (c *Client) RemoveArrow(boardID, arrowID string) error {
 }
 
 // FindCard picks the card ref names: its card id (576-12), the issue or
-// article it shows (PROJ-12, PROJ-A-3), its whole text, or with MatchPart a
-// part of the text only one card has. Case is ignored.
+// article it shows (PROJ-12, PROJ-A-3), its whole text (a widget's name), or
+// with MatchPart a part of the text only one card has. Case is ignored.
 func (wb *Whiteboard) FindCard(ref string, m Match) (*WhiteboardCard, error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, fmt.Errorf("empty card reference")
@@ -519,13 +610,17 @@ func (wb *Whiteboard) FindCard(ref string, m Match) (*WhiteboardCard, error) {
 		if c.ID == ref {
 			return c, nil
 		}
+		text := c.Text
+		if c.Widget != nil {
+			text = c.Widget.Name
+		}
 		switch {
 		case c.Issue != nil && strings.EqualFold(c.Issue.IDReadable, ref),
 			c.Article != nil && strings.EqualFold(c.Article.IDReadable, ref):
 			byEntity = append(byEntity, c)
-		case c.Text != "" && strings.EqualFold(c.Text, ref):
+		case text != "" && strings.EqualFold(text, ref):
 			byText = append(byText, c)
-		case m == MatchPart && strings.Contains(strings.ToLower(c.Text), lower):
+		case m == MatchPart && strings.Contains(strings.ToLower(text), lower):
 			byPart = append(byPart, c)
 		}
 	}
