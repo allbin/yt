@@ -19,9 +19,12 @@ import (
 // The web app does not draw a whiteboard from the REST API. It draws a live
 // copy, a Yjs document it syncs over a WebSocket at /ws/planningCanvases/<id>.
 // The server builds that document from the cards and arrows the first time a
-// client connects, and never again: from then on every client writes each
-// change twice, to the REST API and to the document. A change made through
-// the REST API alone is stored but never shown.
+// client connects. From then on every client writes each change twice, to
+// the REST API and to the document, and a change made through the REST API
+// alone is stored but not shown. The server may build the document again at
+// some later connection (board 579-11 got a second true in isInitialized),
+// writing the REST cards over it but leaving cards and arrows REST no longer
+// has: a sync after that removes them and adds nothing.
 //
 // SyncWhiteboard closes that gap: it makes the live copy match the REST
 // API. Every yt command that changes a board calls it after its REST calls,

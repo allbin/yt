@@ -34,7 +34,7 @@ issue link between two issue cards on the board by itself; create and remove
 those with "yt link" and "yt unlink".
 
 The web app draws a board from a live copy the server makes when the board is
-first opened, and does not read the cards again. Every yt command that
+first opened, and does not follow later REST changes. Every yt command that
 changes a board also updates that copy, so the change shows in the web app at
 once, also to anyone who has the board open. "yt wb sync" repairs a board
 changed by an older yt or another REST client.

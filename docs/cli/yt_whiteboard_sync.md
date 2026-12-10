@@ -7,8 +7,10 @@ Make the web app show a whiteboard's current cards
 Make the web app show a whiteboard's current cards and arrows.
 
 The web app draws a board from a live copy the server makes when the board is
-first opened, and does not read the cards again. A change made through the
-REST API alone, such as by yt up to v0.2.0, is saved but never shows there.
+first opened, and does not follow later REST changes. A change made through
+the REST API alone, such as by yt up to v0.2.0, is saved but does not show
+there. The server may rebuild the copy later, adding such cards but keeping
+removed ones; sync then only removes.
 Sync adds to the copy the cards and arrows it lacks, removes the ones the
 board no longer has, and updates the text, note, colour and position of the
 rest. Whoever has the board open sees the change at once.
