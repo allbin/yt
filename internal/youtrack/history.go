@@ -57,6 +57,7 @@ var articleHistoryKinds = map[string]string{
 	"ArticleTagsCategory":               "tag",
 	"ArticleAttachmentsCategory":        "attachment",
 	"ArticleCommentAttachmentsCategory": "comment-attachment",
+	"ArticleProjectCategory":            "project",
 }
 
 const historyFields = "id,timestamp,author(login,fullName),category(id),field(name),target(id)," +

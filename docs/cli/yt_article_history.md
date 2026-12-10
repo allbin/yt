@@ -5,11 +5,11 @@ Show every change to an article
 ### Synopsis
 
 List every recorded change to a knowledge base article, oldest first: creation,
-title and content edits, comments, tags, and attachments. Moving an article
-is not recorded by YouTrack.
+title and content edits, comments, tags, attachments, and moves to another
+project. YouTrack does not record a move under another parent.
 
 Each change has a kind: created, summary, content, comment, tag, attachment,
-comment-attachment. --kind keeps only the listed kinds.
+comment-attachment, project. --kind keeps only the listed kinds.
 
 Text output cuts long text to its first line; --full prints it whole, with
 the content before and after each edit. --json always carries the full text.

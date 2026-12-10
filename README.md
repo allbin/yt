@@ -55,6 +55,7 @@ yt article PROJ-A-12
 yt article create --parent PROJ-A-3 -s "Planning 2026-11-03" -c @notes.md
 yt article update PROJ-A-12 --append "- follow up in PROJ-123"
 yt article update PROJ-A-12 --parent PROJ-A-3 --tag meeting
+yt article update PROJ-A-12 --project OTHER   # move to another knowledge base, sub-articles too
 yt attachment upload PROJ-A-12 whiteboard.jpg
 
 # Git integration

@@ -46,5 +46,5 @@ yt article <id> [flags]
 * [yt article delete](yt_article_delete.md)	 - Delete a knowledge base article
 * [yt article history](yt_article_history.md)	 - Show every change to an article
 * [yt article list](yt_article_list.md)	 - Search knowledge base articles
-* [yt article update](yt_article_update.md)	 - Change an article's title, content, place, or tags
+* [yt article update](yt_article_update.md)	 - Change an article's title, content, place, project, or tags
 

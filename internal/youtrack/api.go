@@ -54,7 +54,8 @@ type API interface {
 	ListChildArticles(id string, limit int) ([]Article, error)
 	ArticlesMentioning(issueID string) ([]ArticleRef, error)
 	CreateArticle(n NewArticle) (*Article, error)
-	UpdateArticle(id string, u ArticleUpdate) error
+	UpdateArticle(id string, u ArticleUpdate) (string, error)
+	SubArticles(id string) ([]ArticleRef, error)
 	DeleteArticle(id string) error
 	History(id string) ([]HistoryEntry, error)
 	ListWhiteboards() ([]Whiteboard, error)

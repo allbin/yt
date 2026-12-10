@@ -101,23 +101,25 @@ func TestCreateArticleBody(t *testing.T) {
 }
 
 // A move to the top level sends a null parent; a move under another article
-// sends its id; no move leaves the parent out.
+// sends its id; a move to another project sends the project's id beside the
+// parent; no move leaves both out.
 func TestUpdateArticleMove(t *testing.T) {
 	var bodies []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		bodies = append(bodies, string(b))
+		_, _ = w.Write([]byte(`{"idReadable":"SV-A-1"}`))
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, "t")
 
 	title := "T"
-	for _, u := range []ArticleUpdate{{Move: true}, {Move: true, ParentID: "109-3"}, {Summary: &title}} {
-		if err := c.UpdateArticle("SV-A-1", u); err != nil {
+	for _, u := range []ArticleUpdate{{Move: true}, {Move: true, ParentID: "109-3"}, {Summary: &title}, {Move: true, ProjectID: "0-33"}} {
+		if _, err := c.UpdateArticle("SV-A-1", u); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want := []string{`{"parentArticle":null}`, `{"parentArticle":{"id":"109-3"}}`, `{"summary":"T"}`}
+	want := []string{`{"parentArticle":null}`, `{"parentArticle":{"id":"109-3"}}`, `{"summary":"T"}`, `{"parentArticle":null,"project":{"id":"0-33"}}`}
 	if strings.Join(bodies, "|") != strings.Join(want, "|") {
 		t.Errorf("bodies = %q, want %q", bodies, want)
 	}

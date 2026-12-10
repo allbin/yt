@@ -73,6 +73,7 @@ func setupTest(t *testing.T, api youtrack.API) func(args ...string) (string, err
 		articleUpdateContent = ""
 		articleUpdateAppend = ""
 		articleUpdateParent = ""
+		articleUpdateProject = ""
 		articleUpdateTags = nil
 		articleUpdateRemoveTags = nil
 		articleUpdateCreateTag = false

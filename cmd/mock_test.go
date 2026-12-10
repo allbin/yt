@@ -226,10 +226,11 @@ func (m *mockAPI) CreateArticle(n youtrack.NewArticle) (*youtrack.Article, error
 	m.createdArticle = &n
 	return &youtrack.Article{IDReadable: n.Project + "-A-99", Summary: n.Summary}, nil
 }
-func (m *mockAPI) UpdateArticle(_ string, u youtrack.ArticleUpdate) error {
+func (m *mockAPI) UpdateArticle(id string, u youtrack.ArticleUpdate) (string, error) {
 	m.updatedArticle = &u
-	return nil
+	return id, nil
 }
+func (m *mockAPI) SubArticles(string) ([]youtrack.ArticleRef, error) { return nil, nil }
 func (m *mockAPI) GetComment(_, commentID string) (*youtrack.Comment, error) {
 	for _, c := range m.comments {
 		if c.ID == commentID {

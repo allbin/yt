@@ -78,7 +78,8 @@ func (m *mockAPI) ListArticles(string, int) ([]youtrack.Article, error)         
 func (m *mockAPI) ListChildArticles(string, int) ([]youtrack.Article, error)    { return nil, nil }
 func (m *mockAPI) ArticlesMentioning(string) ([]youtrack.ArticleRef, error)     { return nil, nil }
 func (m *mockAPI) CreateArticle(youtrack.NewArticle) (*youtrack.Article, error) { return nil, nil }
-func (m *mockAPI) UpdateArticle(string, youtrack.ArticleUpdate) error           { return nil }
+func (m *mockAPI) UpdateArticle(string, youtrack.ArticleUpdate) (string, error) { return "", nil }
+func (m *mockAPI) SubArticles(string) ([]youtrack.ArticleRef, error)          { return nil, nil }
 func (m *mockAPI) DeleteArticle(string) error                                   { return nil }
 func (m *mockAPI) ListIssueFields(string) ([]youtrack.ProjectField, error)      { return nil, nil }
 func (m *mockAPI) AddBundleValue(youtrack.ProjectField, string) error           { return nil }

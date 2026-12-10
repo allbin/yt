@@ -242,10 +242,17 @@ type ArticleUpdate struct {
 	// is ParentID, or to the top level when ParentID is "".
 	Move     bool
 	ParentID string
+	// ProjectID, when set, is the database id (0-33) of the project to move
+	// the article to. Its sub-articles follow, and each gets a new readable
+	// ID. The server refuses a parent outside the new project, so a moved
+	// sub-article needs Move in the same update.
+	ProjectID string
 }
 
-// UpdateArticle writes the summary, content and parent in one request.
-func (c *Client) UpdateArticle(id string, u ArticleUpdate) error {
+// UpdateArticle writes the summary, content, parent and project in one
+// request, and returns the article's readable ID after it: a move to another
+// project changes it.
+func (c *Client) UpdateArticle(id string, u ArticleUpdate) (string, error) {
 	body := map[string]any{}
 	if u.Summary != nil {
 		body["summary"] = *u.Summary
@@ -260,10 +267,53 @@ func (c *Client) UpdateArticle(id string, u ArticleUpdate) error {
 		}
 		body["parentArticle"] = parent
 	}
-	if err := c.post("/api/articles/"+url.PathEscape(id), body); err != nil {
-		return fmt.Errorf("update %s: %w", id, err)
+	if u.ProjectID != "" {
+		body["project"] = idRef{ID: u.ProjectID}
 	}
-	return nil
+	data, err := c.postJSON("/api/articles/"+url.PathEscape(id)+"?fields=idReadable", body)
+	if err != nil {
+		return "", fmt.Errorf("update %s: %w", id, err)
+	}
+	var a ArticleRef
+	if err := json.Unmarshal(data, &a); err != nil {
+		return "", fmt.Errorf("parse updated %s: %w", id, err)
+	}
+	return a.IDReadable, nil
+}
+
+// SubArticles lists every sub-article of id at any depth, each followed by
+// its own sub-articles, siblings in sidebar order. It reads one level per
+// request, and only below articles that have sub-articles.
+func (c *Client) SubArticles(id string) ([]ArticleRef, error) {
+	params := url.Values{"fields": {"childArticles(" + articleRefFields + ",ordinal,hasChildren)"}}
+	data, err := c.get("/api/articles/"+url.PathEscape(id), params)
+	if err != nil {
+		return nil, fmt.Errorf("list sub-articles of %s: %w", id, err)
+	}
+	type child struct {
+		ArticleRef
+		HasChildren bool `json:"hasChildren"`
+	}
+	var a struct {
+		Children []child `json:"childArticles"`
+	}
+	if err := json.Unmarshal(data, &a); err != nil {
+		return nil, fmt.Errorf("parse sub-articles of %s: %w", id, err)
+	}
+	slices.SortStableFunc(a.Children, func(x, y child) int { return cmp.Compare(x.Ordinal, y.Ordinal) })
+	var out []ArticleRef
+	for _, ch := range a.Children {
+		out = append(out, ch.ArticleRef)
+		if !ch.HasChildren {
+			continue
+		}
+		below, err := c.SubArticles(ch.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, below...)
+	}
+	return out, nil
 }
 
 func (c *Client) DeleteArticle(id string) error {

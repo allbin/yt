@@ -125,8 +125,9 @@ field, link, tag, attachment, attachment-rename, comment, comment-edit,
 comment-attachment, resolved, sprint, project, visibility, commit,
 pull-request. `field` names the custom field, link type, or board, and for
 comment kinds the comment ID. `--json` carries the whole text of every edit,
-so a long description history is large: filter with `--kind`. YouTrack does
-not record moving an article.
+so a long description history is large: filter with `--kind`. On an article,
+`project` records a move to another project; YouTrack does not record a move
+under another parent.
 
 ## Creating and updating issues
 
@@ -254,6 +255,7 @@ yt article list --parent PROJ-A-3 --json   # direct sub-articles
 yt article <ID> --json                     # content, parent, childArticles, mentionedIssues, tags, visibility
 yt article create -p PROJ -s "Title" -c @notes.md [--parent PROJ-A-3] [--tag x] --json
 yt article update <ID> [-s title] [-c @file | --append @file] [--parent ID|none] [--tag x] [--remove-tag y] --json
+yt article update <ID> --project OTHER [--parent OTHER-A-3|none] --json   # move to another knowledge base
 yt article comment <ID> -m "text"            # also: comment edit / comment delete, as on issues
 yt article comments <ID> --json
 yt article history <ID> --json
@@ -267,6 +269,22 @@ Append reads then writes, so a save by someone else in between is lost: give
 concurrent note-takers their own sub-article. `--parent` on `update` moves
 the article with its sub-articles; `none` moves it to the top level. Tags
 match as on issues (`--create-tag` for a new one).
+
+`--project` (`-p`, a short name) moves an article to another project's
+knowledge base:
+
+- A move changes the ID: `AX-A-8` becomes the next free number in the target,
+  such as `FB-A-4`. Use the new ID from then on.
+- The old ID keeps resolving to the moved article, so links to it still work.
+- Sub-articles follow at every depth, and each gets a new ID too.
+- A sub-article whose parent stays behind lands at the top level; add
+  `--parent` to put it under an article in the target project. A `--parent` in
+  any other project is refused, and so is `--parent` into another project
+  without `--project`.
+
+Text output is one line, `Moved AX-A-8 -> FB-A-4 (25 sub-articles)`. `--json`
+is the moved article plus `movedFrom` (the ID before the move) and
+`movedSubArticles` (every sub-article that moved, by new ID).
 
 `visibility` is `{"limited": false}` for an article everyone in the project
 can read; when `limited`, only the listed `users` and `groups` can.
