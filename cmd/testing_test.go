@@ -92,6 +92,8 @@ func setupTest(t *testing.T, api youtrack.API) func(args ...string) (string, err
 		wbAddNote = ""
 		wbAddAt = ""
 		wbAddFrom = ""
+		wbAddColor = ""
+		wbEditColor = ""
 		wbEditText = ""
 		wbEditNote = ""
 		wbEditAt = ""

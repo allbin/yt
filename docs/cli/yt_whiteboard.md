@@ -23,6 +23,12 @@ An arrow is plain (one way or both ways) or an issue link. YouTrack draws an
 issue link between two issue cards on the board by itself; create and remove
 those with "yt link" and "yt unlink".
 
+The web app draws a board from a live copy the server makes when the board is
+first opened, and does not read the cards again. Every yt command that
+changes a board also updates that copy, so the change shows in the web app at
+once, also to anyone who has the board open. "yt wb sync" repairs a board
+changed by an older yt or another REST client.
+
 Whiteboards are not in YouTrack's published REST API; yt uses the endpoints
 the web app uses, which JetBrains may change without notice.
 
@@ -65,4 +71,5 @@ yt whiteboard [board] [flags]
 * [yt whiteboard list](yt_whiteboard_list.md)	 - List whiteboards
 * [yt whiteboard remove](yt_whiteboard_remove.md)	 - Remove cards from a whiteboard
 * [yt whiteboard rename](yt_whiteboard_rename.md)	 - Rename a whiteboard
+* [yt whiteboard sync](yt_whiteboard_sync.md)	 - Make the web app show a whiteboard's current cards
 

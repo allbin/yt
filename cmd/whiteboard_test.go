@@ -3,22 +3,28 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/allbin/yt/internal/youtrack"
+	"github.com/allbin/yt/internal/ywebsocket/ywstest"
+	y "github.com/skyterra/y-crdt"
 )
 
 // fakeWhiteboards mimics /api/planningCanvases for one board, 579-1 "Plan",
 // in the API's own shapes: cards with nodeType, ticket and label; links with
 // type, linkPrototype and source/target cards. Like the real server it
 // accepts a second card for an issue already on the board and a second arrow
-// between the same cards.
+// between the same cards. live is the web app's live copy of the board, built
+// before the test adds its cards.
 type fakeWhiteboards struct {
-	t         *testing.T
-	failLinks bool // POST of an arrow fails
+	t          *testing.T
+	failLinks  bool // POST of an arrow fails
+	failTicket bool // no ticket for the live copy
+	live       *ywstest.Server
 	cards     []map[string]any
 	links     []map[string]any
 	updates   []map[string]any // bodies POSTed to a card
@@ -27,7 +33,7 @@ type fakeWhiteboards struct {
 
 func newFakeWhiteboards(t *testing.T) (*fakeWhiteboards, youtrack.API) {
 	t.Helper()
-	f := &fakeWhiteboards{t: t, nextID: 100}
+	f := &fakeWhiteboards{t: t, nextID: 100, live: ywstest.New()}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	return f, youtrack.NewClient(srv.URL, "token")
@@ -66,6 +72,12 @@ func (f *fakeWhiteboards) serve(w http.ResponseWriter, r *http.Request) {
 	const board = "/api/planningCanvases/579-1"
 	path := r.URL.Path
 	switch {
+	case path == "/api/wsTickets/newTicket" && f.failTicket:
+		w.WriteHeader(http.StatusForbidden)
+	case path == "/api/wsTickets/newTicket":
+		f.write(w, map[string]any{"ticket": "t-1"})
+	case path == "/ws/planningCanvases/579-1" && r.URL.Query().Get("ticket") == "t-1":
+		f.live.ServeHTTP(w, r)
 	case r.Method == http.MethodGet && path == "/api/planningCanvases":
 		f.write(w, []map[string]any{{"id": "579-1", "name": "Plan"}, {"id": "579-2", "name": "Retro"}})
 	case r.Method == http.MethodGet && path == board:
@@ -83,6 +95,11 @@ func (f *fakeWhiteboards) serve(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		f.decode(r, &body)
 		f.updates = append(f.updates, body)
+		for _, c := range f.cards {
+			if c["id"] == strings.TrimPrefix(path, board+"/cards/") {
+				maps.Copy(c, body)
+			}
+		}
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, board+"/cards/"):
 		id := strings.TrimPrefix(path, board+"/cards/")
 		f.cards = deleteByID(f.cards, id)
@@ -330,5 +347,73 @@ func TestWhiteboardAddRefusesUnknownColour(t *testing.T) {
 	}
 	if len(f.cards) != 0 {
 		t.Errorf("%d cards, want nothing added", len(f.cards))
+	}
+}
+
+// liveNode returns card id's fields in the live copy, or nil when it has none.
+func (f *fakeWhiteboards) liveNode(id string) map[string]any {
+	var fields map[string]any
+	f.live.Do(func(doc *y.Doc) {
+		if node, ok := doc.GetMap("nodes").(*y.YMap).Get(id).(*y.YMap); ok {
+			fields = node.ToJson().(map[string]any)
+		}
+	})
+	return fields
+}
+
+func (f *fakeWhiteboards) liveEdges() []string {
+	var keys []string
+	f.live.Do(func(doc *y.Doc) { keys = doc.GetMap("edges").(*y.YMap).Keys() })
+	return keys
+}
+
+func TestWhiteboardChangesReachLiveCopy(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	start := f.addNote("Start", 0, 0)
+	run := setupTest(t, api)
+
+	if _, err := run("wb", "add", "Plan", "Next", "--from", "Start"); err != nil {
+		t.Fatal(err)
+	}
+	next := f.cards[1]["id"].(string)
+	if f.liveNode(start) == nil {
+		t.Error("live copy lacks the card that was on the board before")
+	}
+	if got := f.liveNode(next); got == nil || got["label"] != "Next" || got["type"] != "CardNode" {
+		t.Errorf("live copy has %s = %v, want the new card", next, got)
+	}
+	if got := f.liveEdges(); len(got) != 1 || got[0] != f.links[0]["id"] {
+		t.Errorf("live copy has arrows %v, want %v", got, f.links[0]["id"])
+	}
+
+	if _, err := run("wb", "edit", "Plan", "Next", "--color", "blue", "--at", "10.5,20"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.liveNode(next); got["colorId"] != "29" || got["x"] != 10.5 {
+		t.Errorf("live copy has %s = %v, want colorId 29 at x 10.5", next, got)
+	}
+
+	if _, err := run("wb", "remove", "Plan", "Next"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.liveNode(next); got != nil {
+		t.Errorf("live copy still has the removed card: %v", got)
+	}
+	if got := f.liveEdges(); len(got) != 0 {
+		t.Errorf("live copy still has arrows %v", got)
+	}
+}
+
+func TestWhiteboardFailedSyncSaysNotToRepeat(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	f.failTicket = true
+	run := setupTest(t, api)
+
+	_, err := run("wb", "add", "Plan", "Next")
+	if err == nil || !strings.Contains(err.Error(), "saved in YouTrack") || !strings.Contains(err.Error(), "do not repeat it, run: yt wb sync 579-1") {
+		t.Errorf("err = %v, want the change called saved, with the sync to run", err)
+	}
+	if len(f.cards) != 1 {
+		t.Errorf("%d cards, want the card added once", len(f.cards))
 	}
 }

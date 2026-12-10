@@ -161,6 +161,19 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 	}
 
 	var out addedCards
+	err = changeBoard(client, wb, func() error { return addCards(cmd, client, wb, cards, from, &out) })
+	if err != nil {
+		return err
+	}
+	if jsonOutput {
+		return format.JSON(cmd.OutOrStdout(), out)
+	}
+	return nil
+}
+
+// addCards adds cards to wb, from from with an arrow to each when from is
+// set, recording what it made in out.
+func addCards(cmd *cobra.Command, client youtrack.API, wb *youtrack.Whiteboard, cards []youtrack.NewCard, from *youtrack.WhiteboardCard, out *addedCards) error {
 	w := cmd.OutOrStdout()
 	for _, n := range cards {
 		switch {
@@ -172,7 +185,7 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 		}
 		card, err := client.AddCard(wb.ID, n)
 		if err != nil {
-			return addFailed(out, err)
+			return addFailed(*out, err)
 		}
 		// Later cards are placed around this one.
 		wb.Cards = append(wb.Cards, *card)
@@ -187,7 +200,7 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 		}
 		arrow, err := client.AddArrow(wb.ID, from.ID, card.ID, false)
 		if err != nil {
-			return addFailed(out, fmt.Errorf("arrow to card %s: %w; draw it with: yt wb connect %s %s %s", card.ID, err, wb.ID, from.ID, card.ID))
+			return addFailed(*out, fmt.Errorf("arrow to card %s: %w; draw it with: yt wb connect %s %s %s", card.ID, err, wb.ID, from.ID, card.ID))
 		}
 		out.Arrows = append(out.Arrows, *arrow)
 		if !jsonOutput {
@@ -195,9 +208,6 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 				return err
 			}
 		}
-	}
-	if jsonOutput {
-		return format.JSON(w, out)
 	}
 	return nil
 }
@@ -334,7 +344,7 @@ func runWhiteboardEdit(cmd *cobra.Command, args []string) error {
 		u.X, u.Y = &x, &y
 	}
 
-	if err := client.UpdateCard(wb.ID, card.ID, u); err != nil {
+	if err := changeBoard(client, wb, func() error { return client.UpdateCard(wb.ID, card.ID, u) }); err != nil {
 		return err
 	}
 	if u.Text != nil {
@@ -359,13 +369,15 @@ func runWhiteboardRemove(cmd *cobra.Command, args []string) error {
 			cards = append(cards, *c)
 		}
 	}
-	for _, c := range cards {
-		if err := client.RemoveCard(wb.ID, c.ID); err != nil {
-			return err
+	return changeBoard(client, wb, func() error {
+		for _, c := range cards {
+			if err := client.RemoveCard(wb.ID, c.ID); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Removed %s\n", cardLabel(c)); err != nil {
+				return err
+			}
 		}
-		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Removed %s\n", cardLabel(c)); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }

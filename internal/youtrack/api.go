@@ -68,4 +68,5 @@ type API interface {
 	RemoveCard(boardID, cardID string) error
 	AddArrow(boardID, from, to string, both bool) (*WhiteboardArrow, error)
 	RemoveArrow(boardID, arrowID string) error
+	SyncWhiteboard(boardID string) (*WhiteboardSync, error)
 }

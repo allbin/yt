@@ -41,8 +41,28 @@ they are.`,
 	RunE:    runWhiteboardDelete,
 }
 
+var whiteboardSyncCmd = &cobra.Command{
+	Use:   "sync <board>",
+	Short: "Make the web app show a whiteboard's current cards",
+	Long: `Make the web app show a whiteboard's current cards and arrows.
+
+The web app draws a board from a live copy the server makes when the board is
+first opened, and does not read the cards again. A change made through the
+REST API alone, such as by yt up to v0.2.0, is saved but never shows there.
+Sync adds to the copy the cards and arrows it lacks, removes the ones the
+board no longer has, and updates the text, note, colour and position of the
+rest. Whoever has the board open sees the change at once.
+
+Commands that change a board sync it by themselves; run this to repair a
+board, or after one of them reports that the sync failed.`,
+	Example: `  yt whiteboard sync 579-11
+  yt wb sync "Release plan" --json`,
+	Args: cobra.ExactArgs(1),
+	RunE: runWhiteboardSync,
+}
+
 func init() {
-	whiteboardCmd.AddCommand(whiteboardCreateCmd, whiteboardRenameCmd, whiteboardDeleteCmd)
+	whiteboardCmd.AddCommand(whiteboardCreateCmd, whiteboardRenameCmd, whiteboardDeleteCmd, whiteboardSyncCmd)
 	whiteboardDeleteCmd.Flags().BoolVar(&whiteboardDeleteYes, "yes", false, "confirm the permanent delete")
 }
 
@@ -71,6 +91,27 @@ func runWhiteboardRename(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Renamed whiteboard %s from %q to %q\n", wb.ID, wb.Name, args[1])
+	return err
+}
+
+func runWhiteboardSync(cmd *cobra.Command, args []string) error {
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchPart)
+	if err != nil {
+		return err
+	}
+	s, err := client.SyncWhiteboard(wb.ID)
+	if err != nil {
+		return err
+	}
+	w := cmd.OutOrStdout()
+	if jsonOutput {
+		return format.JSON(w, s)
+	}
+	if !s.Changed() {
+		_, err = fmt.Fprintf(w, "Whiteboard %s %s was already in sync\n", wb.ID, wb.Name)
+		return err
+	}
+	_, err = fmt.Fprintf(w, "Synced whiteboard %s %s: %d added, %d updated, %d removed\n", wb.ID, wb.Name, s.Added, s.Updated, s.Removed)
 	return err
 }
 

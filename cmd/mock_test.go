@@ -267,3 +267,6 @@ func (m *mockAPI) AddArrow(string, string, string, bool) (*youtrack.WhiteboardAr
 	return nil, nil
 }
 func (m *mockAPI) RemoveArrow(string, string) error { return nil }
+func (m *mockAPI) SyncWhiteboard(string) (*youtrack.WhiteboardSync, error) {
+	return &youtrack.WhiteboardSync{}, nil
+}

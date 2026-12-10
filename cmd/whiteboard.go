@@ -33,6 +33,12 @@ An arrow is plain (one way or both ways) or an issue link. YouTrack draws an
 issue link between two issue cards on the board by itself; create and remove
 those with "yt link" and "yt unlink".
 
+The web app draws a board from a live copy the server makes when the board is
+first opened, and does not read the cards again. Every yt command that
+changes a board also updates that copy, so the change shows in the web app at
+once, also to anyone who has the board open. "yt wb sync" repairs a board
+changed by an older yt or another REST client.
+
 Whiteboards are not in YouTrack's published REST API; yt uses the endpoints
 the web app uses, which JetBrains may change without notice.`,
 	Example: `  # list whiteboards
@@ -103,6 +109,22 @@ func runWhiteboardList(cmd *cobra.Command, args []string) error {
 		return format.JSON(cmd.OutOrStdout(), boards)
 	}
 	return format.WhiteboardList(cmd.OutOrStdout(), boards)
+}
+
+// changeBoard runs change, which changes wb through the REST API, then
+// brings the web app's live copy of wb in line, also after change failed
+// part way. A failed sync is reported apart from change's own error: the
+// change is saved, and repeating it would make it twice.
+func changeBoard(client youtrack.API, wb *youtrack.Whiteboard, change func() error) error {
+	err := change()
+	if _, serr := client.SyncWhiteboard(wb.ID); serr != nil {
+		serr = fmt.Errorf("the web app does not show this change yet: %w; do not repeat it, run: yt wb sync %s", serr, wb.ID)
+		if err != nil {
+			return fmt.Errorf("%w; also, %w", err, serr)
+		}
+		return fmt.Errorf("saved in YouTrack, but %w", serr)
+	}
+	return err
 }
 
 // whiteboardAndClient resolves the board a command names, matching its name
