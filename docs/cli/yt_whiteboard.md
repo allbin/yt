@@ -61,7 +61,7 @@ yt whiteboard [board] [flags]
 * [yt whiteboard create](yt_whiteboard_create.md)	 - Create an empty whiteboard
 * [yt whiteboard delete](yt_whiteboard_delete.md)	 - Delete a whiteboard
 * [yt whiteboard disconnect](yt_whiteboard_disconnect.md)	 - Remove the arrows between two cards
-* [yt whiteboard edit](yt_whiteboard_edit.md)	 - Change a card's text, note or position
+* [yt whiteboard edit](yt_whiteboard_edit.md)	 - Change a card's text, note, colour or position
 * [yt whiteboard list](yt_whiteboard_list.md)	 - List whiteboards
 * [yt whiteboard remove](yt_whiteboard_remove.md)	 - Remove cards from a whiteboard
 * [yt whiteboard rename](yt_whiteboard_rename.md)	 - Rename a whiteboard

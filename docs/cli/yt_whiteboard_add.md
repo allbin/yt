@@ -17,6 +17,15 @@ board, lined up on the left.
 
 --note adds a longer note shown under a note card's text.
 
+--color fills the cards with a colour from the web app's colour picker:
+  green, teal, blue, pink   each as pale-, light-, plain, dark- or deep-
+                            (pale-blue, light-blue, blue, dark-blue, deep-blue)
+  yellow, amber, orange, red, dark-red
+  beige, sand, rust, brown, dark-brown
+  light-gray, gray, dark-gray, black
+Note, text, issue and article cards show it; "yt wb <board>" and --json read
+it back.
+
 ```
 yt whiteboard add <board> [text] [flags]
 ```
@@ -35,6 +44,9 @@ yt whiteboard add <board> [text] [flags]
 
   # an article at an exact spot
   yt wb add 579-1 --article PROJ-A-3 --at 0,400
+
+  # a blue card
+  yt wb add "Architecture" "API gateway" --color blue
 ```
 
 ### Options
@@ -42,6 +54,7 @@ yt whiteboard add <board> [text] [flags]
 ```
       --article stringArray   add this article (repeatable)
       --at string             position X,Y of the card's top-left corner
+      --color string          fill colour, such as blue or light-green
       --from string           place right of this card and draw an arrow from it
   -h, --help                  help for add
       --issue stringArray     add this issue (repeatable)

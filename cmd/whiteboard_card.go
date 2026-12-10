@@ -17,10 +17,12 @@ var (
 	wbAddNote     string
 	wbAddAt       string
 	wbAddFrom     string
+	wbAddColor    string
 
-	wbEditText string
-	wbEditNote string
-	wbEditAt   string
+	wbEditText  string
+	wbEditNote  string
+	wbEditAt    string
+	wbEditColor string
 )
 
 var whiteboardAddCmd = &cobra.Command{
@@ -37,7 +39,16 @@ cards right of that card, stacked down where the space is taken, and draws an
 arrow from it to each. Without either, cards go under everything on the
 board, lined up on the left.
 
---note adds a longer note shown under a note card's text.`,
+--note adds a longer note shown under a note card's text.
+
+--color fills the cards with a colour from the web app's colour picker:
+  green, teal, blue, pink   each as pale-, light-, plain, dark- or deep-
+                            (pale-blue, light-blue, blue, dark-blue, deep-blue)
+  yellow, amber, orange, red, dark-red
+  beige, sand, rust, brown, dark-brown
+  light-gray, gray, dark-gray, black
+Note, text, issue and article cards show it; "yt wb <board>" and --json read
+it back.`,
 	Example: `  # a note card
   yt wb add "Release plan" "Ship the API first"
 
@@ -48,18 +59,25 @@ board, lined up on the left.
   yt wb add "Release plan" --issue PROJ-12 --issue PROJ-14 --from "Migrate clients"
 
   # an article at an exact spot
-  yt wb add 579-1 --article PROJ-A-3 --at 0,400`,
+  yt wb add 579-1 --article PROJ-A-3 --at 0,400
+
+  # a blue card
+  yt wb add "Architecture" "API gateway" --color blue`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: runWhiteboardAdd,
 }
 
 var whiteboardEditCmd = &cobra.Command{
 	Use:   "edit <board> <card>",
-	Short: "Change a card's text, note or position",
+	Short: "Change a card's text, note, colour or position",
 	Long: `Change a card's text (note and text cards only: an issue or article card
-shows its summary), its note (--note "" removes it), or move it with --at X,Y.`,
+shows its summary), its note (--note "" removes it), its colour (--color ""
+or --color none removes it; "yt wb add --help" names the colours), or move it
+with --at X,Y.`,
 	Example: `  yt wb edit "Release plan" "Ship the API" --text "Ship the API v2"
-  yt wb edit "Release plan" 576-12 --note "Blocked on review" --at 400,120`,
+  yt wb edit "Release plan" 576-12 --note "Blocked on review" --at 400,120
+  yt wb edit "Architecture" "API gateway" --color dark-blue
+  yt wb edit "Architecture" PROJ-12 --color none`,
 	Args: cobra.ExactArgs(2),
 	RunE: runWhiteboardEdit,
 }
@@ -87,13 +105,15 @@ func init() {
 	f.StringVar(&wbAddNote, "note", "", "longer note shown under a note card's text")
 	f.StringVar(&wbAddAt, "at", "", "position X,Y of the card's top-left corner")
 	f.StringVar(&wbAddFrom, "from", "", "place right of this card and draw an arrow from it")
+	f.StringVar(&wbAddColor, "color", "", "fill colour, such as blue or light-green")
 	whiteboardAddCmd.MarkFlagsMutuallyExclusive("at", "from")
 
 	f = whiteboardEditCmd.Flags()
 	f.StringVar(&wbEditText, "text", "", "new text")
 	f.StringVar(&wbEditNote, "note", "", `new note ("" removes it)`)
 	f.StringVar(&wbEditAt, "at", "", "move to X,Y")
-	whiteboardEditCmd.MarkFlagsOneRequired("text", "note", "at")
+	f.StringVar(&wbEditColor, "color", "", `new fill colour ("" or none removes it)`)
+	whiteboardEditCmd.MarkFlagsOneRequired("text", "note", "at", "color")
 }
 
 // addedCards is the JSON form of what "yt whiteboard add" made.
@@ -211,6 +231,9 @@ func newCards(text []string) ([]youtrack.NewCard, error) {
 	case wbAddAt != "" && entities > 1:
 		return nil, fmt.Errorf("--at places a single card; drop it to stack the cards, or add them one at a time")
 	}
+	if _, err := youtrack.CardColorID(wbAddColor); err != nil {
+		return nil, err
+	}
 
 	if len(text) > 0 {
 		if strings.TrimSpace(text[0]) == "" {
@@ -220,18 +243,18 @@ func newCards(text []string) ([]youtrack.NewCard, error) {
 		if wbAddPlain {
 			kind = youtrack.CardText
 		}
-		return []youtrack.NewCard{{Kind: kind, Text: text[0], Note: wbAddNote}}, nil
+		return []youtrack.NewCard{{Kind: kind, Text: text[0], Note: wbAddNote, Color: wbAddColor}}, nil
 	}
 	var cards []youtrack.NewCard
 	for _, id := range wbAddIssues {
-		cards = append(cards, youtrack.NewCard{Kind: youtrack.CardIssue, IssueID: strings.ToUpper(id)})
+		cards = append(cards, youtrack.NewCard{Kind: youtrack.CardIssue, IssueID: strings.ToUpper(id), Color: wbAddColor})
 	}
 	for _, id := range wbAddArticles {
 		id, err := articleIDArg(id)
 		if err != nil {
 			return nil, err
 		}
-		cards = append(cards, youtrack.NewCard{Kind: youtrack.CardArticle, ArticleID: id})
+		cards = append(cards, youtrack.NewCard{Kind: youtrack.CardArticle, ArticleID: id, Color: wbAddColor})
 	}
 	return cards, nil
 }
@@ -266,6 +289,12 @@ func refuseDuplicates(wb *youtrack.Whiteboard, cards []youtrack.NewCard) error {
 }
 
 func runWhiteboardEdit(cmd *cobra.Command, args []string) error {
+	flags := cmd.Flags()
+	if flags.Changed("color") {
+		if _, err := youtrack.CardColorID(wbEditColor); err != nil {
+			return err
+		}
+	}
 	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchPart)
 	if err != nil {
 		return err
@@ -276,7 +305,6 @@ func runWhiteboardEdit(cmd *cobra.Command, args []string) error {
 	}
 
 	var u youtrack.CardUpdate
-	flags := cmd.Flags()
 	if flags.Changed("text") {
 		if card.Issue != nil || card.Article != nil {
 			return fmt.Errorf("card %s shows %s, whose summary is its text; change the summary with \"yt issue update %[2]s -S\" or \"yt article update %[2]s -s\"", card.ID, card.Name())
@@ -291,6 +319,12 @@ func runWhiteboardEdit(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("card %s is a %s card; only note cards have a note", card.ID, card.Kind)
 		}
 		u.Note = &wbEditNote
+	}
+	if flags.Changed("color") {
+		if card.Kind == youtrack.CardImage || card.Kind == youtrack.CardWidget {
+			return fmt.Errorf("card %s is a %s card, which YouTrack shows without a colour", card.ID, card.Kind)
+		}
+		u.Color = &wbEditColor
 	}
 	if flags.Changed("at") {
 		x, y, err := parsePoint(wbEditAt)

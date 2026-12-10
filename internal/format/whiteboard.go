@@ -66,7 +66,11 @@ func Whiteboard(w io.Writer, wb *youtrack.Whiteboard) error {
 	ew.println(StyleBold.Render(fmt.Sprintf("Cards (%d)", len(cards))))
 	for _, c := range cards {
 		id := StyleID.Render(c.ID) + strings.Repeat(" ", idWidth-len(c.ID))
-		ew.printf("  %s  %s  %s\n", id, cardLine(c), StyleDim.Render(position(c.X, c.Y)))
+		line := cardLine(c)
+		if c.Color != "" {
+			line += "  " + StyleDim.Render("["+c.Color+"]")
+		}
+		ew.printf("  %s  %s  %s\n", id, line, StyleDim.Render(position(c.X, c.Y)))
 		if c.Note != "" {
 			indent := strings.Repeat(" ", idWidth+4)
 			for line := range strings.SplitSeq(strings.TrimSpace(c.Note), "\n") {

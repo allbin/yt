@@ -21,6 +21,7 @@ type fakeWhiteboards struct {
 	failLinks bool // POST of an arrow fails
 	cards     []map[string]any
 	links     []map[string]any
+	updates   []map[string]any // bodies POSTed to a card
 	nextID    int
 }
 
@@ -78,6 +79,10 @@ func (f *fakeWhiteboards) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.cards = append(f.cards, body)
 		f.write(w, body)
+	case r.Method == http.MethodPost && strings.HasPrefix(path, board+"/cards/"):
+		var body map[string]any
+		f.decode(r, &body)
+		f.updates = append(f.updates, body)
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, board+"/cards/"):
 		id := strings.TrimPrefix(path, board+"/cards/")
 		f.cards = deleteByID(f.cards, id)
@@ -250,5 +255,80 @@ func TestWhiteboardViewNamesArrowEnds(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestWhiteboardViewShowsColour(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	f.addNote("API", 0, 0)
+	f.cards[0]["colorId"] = "29"
+	run := setupTest(t, api)
+
+	out, err := run("wb", "Plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "[blue]") {
+		t.Errorf("output lacks the card's colour:\n%s", out)
+	}
+	out, err = run("wb", "Plan", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"color": "blue"`) {
+		t.Errorf("JSON lacks the card's colour:\n%s", out)
+	}
+}
+
+func TestWhiteboardAddSetsColour(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	run := setupTest(t, api)
+
+	if _, err := run("wb", "add", "Plan", "API", "--color", "Light-Blue"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.cards[0]["colorId"]; got != "25" {
+		t.Errorf("colorId = %v, want 25 (light-blue)", got)
+	}
+}
+
+func TestWhiteboardEditColour(t *testing.T) {
+	tests := []struct {
+		color string
+		want  any
+	}{
+		{"dark-blue", "4"},
+		{"", nil}, // removes it
+	}
+	for _, tt := range tests {
+		t.Run(tt.color, func(t *testing.T) {
+			f, api := newFakeWhiteboards(t)
+			f.addNote("API", 0, 0)
+			run := setupTest(t, api)
+
+			if _, err := run("wb", "edit", "Plan", "API", "--color", tt.color); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.updates) != 1 {
+				t.Fatalf("%d updates, want 1", len(f.updates))
+			}
+			got, ok := f.updates[0]["colorId"]
+			if !ok || got != tt.want {
+				t.Errorf("colorId = %v (sent: %v), want %v", got, ok, tt.want)
+			}
+		})
+	}
+}
+
+func TestWhiteboardAddRefusesUnknownColour(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	run := setupTest(t, api)
+
+	_, err := run("wb", "add", "Plan", "API", "--color", "purple")
+	if err == nil || !strings.Contains(err.Error(), "allowed: light-gray") {
+		t.Errorf("err = %v, want the colours listed", err)
+	}
+	if len(f.cards) != 0 {
+		t.Errorf("%d cards, want nothing added", len(f.cards))
 	}
 }

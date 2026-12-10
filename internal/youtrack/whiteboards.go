@@ -58,7 +58,9 @@ func kindOf(nodeType string) CardKind {
 }
 
 // WhiteboardCard is one card. X and Y are its top-left corner on the canvas;
-// a Width or Height of 0 means the card sizes itself.
+// a Width or Height of 0 means the card sizes itself. Color is a colour name
+// (see CardColorID), the API's colorId for a swatch yt has no name for, or ""
+// for none.
 type WhiteboardCard struct {
 	ID      string       `json:"id"`
 	Kind    CardKind     `json:"kind"`
@@ -67,6 +69,7 @@ type WhiteboardCard struct {
 	Issue   *CardEntity  `json:"issue,omitempty"`
 	Article *CardEntity  `json:"article,omitempty"`
 	Widget  *BoardWidget `json:"widget,omitempty"`
+	Color   string       `json:"color,omitempty"`
 	X       float64      `json:"x"`
 	Y       float64      `json:"y"`
 	Width   float64      `json:"width,omitempty"`
@@ -150,6 +153,7 @@ type rawCard struct {
 	} `json:"nodeType"`
 	Label       *string  `json:"label"`
 	Description *string  `json:"description"`
+	ColorID     *string  `json:"colorId"`
 	X           float64  `json:"x"`
 	Y           float64  `json:"y"`
 	Width       float64  `json:"width"`
@@ -183,7 +187,7 @@ type rawLink struct {
 
 const (
 	whiteboardBasicFields = "id,name,owner(login,fullName),pinned"
-	whiteboardCardFields  = "id,nodeType(id),label,description,x,y,width,height," +
+	whiteboardCardFields  = "id,nodeType(id),label,description,colorId,x,y,width,height," +
 		"ticket(idReadable,summary,resolved),article(idReadable,summary),widgetEmbedding(widget(id),settings)"
 	whiteboardLinkFields = "id,type(id),linkPrototype(name,sourceToTarget),sourceCard(id),targetCard(id)"
 	whiteboardFields     = whiteboardBasicFields +
@@ -208,6 +212,9 @@ func (r rawCard) card() WhiteboardCard {
 	}
 	if r.Description != nil {
 		c.Note = *r.Description
+	}
+	if r.ColorID != nil && *r.ColorID != "" {
+		c.Color = cardColorName(*r.ColorID)
 	}
 	if r.Ticket != nil {
 		c.Issue = r.Ticket.entity()
@@ -481,6 +488,7 @@ type NewCard struct {
 	Kind      CardKind
 	Text      string
 	Note      string // shown under a note card's text
+	Color     string // a colour name (see CardColorID); "" for none
 	IssueID   string
 	ArticleID string
 	X, Y      float64
@@ -505,6 +513,13 @@ func (c *Client) AddCard(boardID string, n NewCard) (*WhiteboardCard, error) {
 		body["description"] = n.Note
 		body["showDescription"] = true
 	}
+	colorID, err := CardColorID(n.Color)
+	if err != nil {
+		return nil, err
+	}
+	if colorID != "" {
+		body["colorId"] = colorID
+	}
 	path := fmt.Sprintf("/api/planningCanvases/%s/cards?fields=%s", url.PathEscape(boardID), url.QueryEscape(whiteboardCardFields))
 	data, err := c.postJSON(path, body)
 	if err != nil {
@@ -519,11 +534,12 @@ func (c *Client) AddCard(boardID string, n NewCard) (*WhiteboardCard, error) {
 }
 
 // CardUpdate is what UpdateCard changes; a nil field is left as is. An empty
-// Note removes the note.
+// Note removes the note; an empty Color, or "none", removes the colour.
 type CardUpdate struct {
-	Text *string
-	Note *string
-	X, Y *float64
+	Text  *string
+	Note  *string
+	Color *string // a colour name (see CardColorID)
+	X, Y  *float64
 }
 
 func (c *Client) UpdateCard(boardID, cardID string, u CardUpdate) error {
@@ -538,6 +554,17 @@ func (c *Client) UpdateCard(boardID, cardID string, u CardUpdate) error {
 		} else {
 			body["description"] = *u.Note
 			body["showDescription"] = true
+		}
+	}
+	if u.Color != nil {
+		colorID, err := CardColorID(*u.Color)
+		if err != nil {
+			return err
+		}
+		// null, as on a card never coloured; the web app sends "".
+		body["colorId"] = nil
+		if colorID != "" {
+			body["colorId"] = colorID
 		}
 	}
 	if u.X != nil {
