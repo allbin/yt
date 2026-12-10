@@ -111,13 +111,18 @@ func runWhiteboardList(cmd *cobra.Command, args []string) error {
 	return format.WhiteboardList(cmd.OutOrStdout(), boards)
 }
 
-// changeBoard runs change, which changes wb through the REST API, then
-// brings the web app's live copy of wb in line, also after change failed
-// part way. A failed sync is reported apart from change's own error: the
-// change is saved, and repeating it would make it twice.
-func changeBoard(client youtrack.API, wb *youtrack.Whiteboard, change func() error) error {
-	err := change()
-	if _, serr := client.SyncWhiteboard(wb.ID); serr != nil {
+// changeBoard runs change, which changes wb through the REST API and names
+// the cards and arrows it touched in scope, then brings those in the web
+// app's live copy of wb in line, also after change failed part way. A failed
+// sync is reported apart from change's own error: the change is saved, and
+// repeating it would make it twice.
+func changeBoard(client youtrack.API, wb *youtrack.Whiteboard, change func(scope *youtrack.SyncScope) error) error {
+	var scope youtrack.SyncScope
+	err := change(&scope)
+	if len(scope.Cards)+len(scope.Arrows) == 0 {
+		return err
+	}
+	if _, serr := client.SyncWhiteboard(wb.ID, &scope); serr != nil {
 		serr = fmt.Errorf("the web app does not show this change yet: %w; do not repeat it, run: yt wb sync %s", serr, wb.ID)
 		if err != nil {
 			return fmt.Errorf("%w; also, %w", err, serr)

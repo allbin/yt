@@ -24,6 +24,7 @@ type fakeWhiteboards struct {
 	t          *testing.T
 	failLinks  bool // POST of an arrow fails
 	failTicket bool // no ticket for the live copy
+	omitLinks  bool // the board comes back without its links
 	live       *ywstest.Server
 	cards     []map[string]any
 	links     []map[string]any
@@ -81,7 +82,17 @@ func (f *fakeWhiteboards) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && path == "/api/planningCanvases":
 		f.write(w, []map[string]any{{"id": "579-1", "name": "Plan"}, {"id": "579-2", "name": "Retro"}})
 	case r.Method == http.MethodGet && path == board:
-		f.write(w, map[string]any{"id": "579-1", "name": "Plan", "cards": f.cards, "links": f.links})
+		// Like the server, an empty board has empty lists, not null.
+		board := map[string]any{"id": "579-1", "name": "Plan", "cards": f.cards, "links": f.links}
+		for _, k := range []string{"cards", "links"} {
+			if board[k].([]map[string]any) == nil {
+				board[k] = []map[string]any{}
+			}
+		}
+		if f.omitLinks {
+			delete(board, "links")
+		}
+		f.write(w, board)
 	case r.Method == http.MethodPost && path == board+"/cards":
 		var body map[string]any
 		f.decode(r, &body)
@@ -369,16 +380,13 @@ func (f *fakeWhiteboards) liveEdges() []string {
 
 func TestWhiteboardChangesReachLiveCopy(t *testing.T) {
 	f, api := newFakeWhiteboards(t)
-	start := f.addNote("Start", 0, 0)
+	f.addNote("Start", 0, 0)
 	run := setupTest(t, api)
 
 	if _, err := run("wb", "add", "Plan", "Next", "--from", "Start"); err != nil {
 		t.Fatal(err)
 	}
 	next := f.cards[1]["id"].(string)
-	if f.liveNode(start) == nil {
-		t.Error("live copy lacks the card that was on the board before")
-	}
 	if got := f.liveNode(next); got == nil || got["label"] != "Next" || got["type"] != "CardNode" {
 		t.Errorf("live copy has %s = %v, want the new card", next, got)
 	}
@@ -409,11 +417,38 @@ func TestWhiteboardFailedSyncSaysNotToRepeat(t *testing.T) {
 	f.failTicket = true
 	run := setupTest(t, api)
 
-	_, err := run("wb", "add", "Plan", "Next")
-	if err == nil || !strings.Contains(err.Error(), "saved in YouTrack") || !strings.Contains(err.Error(), "do not repeat it, run: yt wb sync 579-1") {
-		t.Errorf("err = %v, want the change called saved, with the sync to run", err)
+	out, err := run("wb", "add", "Plan", "Next", "--json")
+	if err == nil {
+		t.Fatal("no error, want the failed sync reported")
 	}
-	if len(f.cards) != 1 {
-		t.Errorf("%d cards, want the card added once", len(f.cards))
+	// As printed: the ticket's API error must not hide how to recover.
+	if msg := formatError(err); !strings.Contains(msg, "saved in YouTrack") || !strings.Contains(msg, "do not repeat it, run: yt wb sync 579-1") {
+		t.Errorf("printed %q, want the change called saved, with the sync to run", msg)
+	}
+	if len(f.cards) != 1 || !strings.Contains(out, f.cards[0]["id"].(string)) {
+		t.Errorf("%d cards, JSON %q; want the card added once and shown", len(f.cards), out)
+	}
+}
+
+// A board read back without its arrows must not be taken as a board with
+// none: the sync would remove every arrow from the web app.
+func TestWhiteboardSyncKeepsArrowsWhenBoardLacksThem(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	a, b := f.addNote("A", 0, 0), f.addNote("B", 400, 0)
+	arrow := f.addLink(a, b, "ONE_WAY", "")
+	f.live.Do(func(doc *y.Doc) {
+		edge := y.NewYMap(nil)
+		doc.GetMap("edges").(*y.YMap).Set(arrow, edge)
+		edge.Set("source", a)
+		edge.Set("target", b)
+	})
+	f.omitLinks = true
+	run := setupTest(t, api)
+
+	if _, err := run("wb", "edit", "Plan", "A", "--text", "A2"); err == nil || !strings.Contains(err.Error(), "without its cards or arrows") {
+		t.Errorf("err = %v, want the incomplete board refused", err)
+	}
+	if got := f.liveEdges(); len(got) != 1 {
+		t.Errorf("live copy has arrows %v, want %s kept", got, arrow)
 	}
 }

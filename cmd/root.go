@@ -60,10 +60,13 @@ func formatError(err error) string {
 	var apiErr *youtrack.APIError
 	if errors.As(err, &apiErr) {
 		full := err.Error()
-		context := strings.TrimSuffix(full, ": "+apiErr.Error())
 		msg := apiErr.Message()
-		if context != full && context != "" {
+		if context, ok := strings.CutSuffix(full, ": "+apiErr.Error()); ok && context != "" {
 			return fmt.Sprintf("%s %s — %s", errLabel, context, msg)
+		}
+		// Text after the API error, such as how to recover, is kept.
+		if strings.Contains(full, apiErr.Error()) && full != apiErr.Error() {
+			return fmt.Sprintf("%s %s", errLabel, strings.Replace(full, apiErr.Error(), msg, 1))
 		}
 		return fmt.Sprintf("%s %s", errLabel, msg)
 	}

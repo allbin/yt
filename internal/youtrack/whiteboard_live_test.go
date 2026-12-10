@@ -45,7 +45,7 @@ func board(t *testing.T) liveCanvas {
 func TestReconcileMakesLiveCopyMatchBoard(t *testing.T) {
 	doc := staleDoc(t)
 	var s WhiteboardSync
-	doc.Transact(func(*y.Transaction) { s = reconcile(doc, board(t)) }, nil)
+	doc.Transact(func(*y.Transaction) { s = reconcile(doc, board(t), nil) }, nil)
 
 	if want := (WhiteboardSync{Added: 2, Updated: 1, Removed: 2}); s != want {
 		t.Errorf("sync = %+v, want %+v", s, want)
@@ -73,7 +73,7 @@ func TestReconcileMakesLiveCopyMatchBoard(t *testing.T) {
 	}
 
 	// Once in step, nothing changes.
-	doc.Transact(func(*y.Transaction) { s = reconcile(doc, board(t)) }, nil)
+	doc.Transact(func(*y.Transaction) { s = reconcile(doc, board(t), nil) }, nil)
 	if s.Changed() {
 		t.Errorf("second sync = %+v, want no change", s)
 	}
@@ -82,4 +82,26 @@ func TestReconcileMakesLiveCopyMatchBoard(t *testing.T) {
 func sorted(s []string) []string {
 	slices.Sort(s)
 	return s
+}
+
+// A command syncs only what it changed: a card someone moves in the web app
+// reaches the copy before REST, and must not be moved back.
+func TestReconcileScopeLeavesOtherCards(t *testing.T) {
+	doc := staleDoc(t)
+	b := board(t)
+	// 576-1 is in the copy at 0,0 and in REST at 400,12.5: being moved.
+	scope := &SyncScope{Cards: []string{"576-2"}} // the command removed 576-2
+	var s WhiteboardSync
+	doc.Transact(func(*y.Transaction) { s = reconcile(doc, b, scope) }, nil)
+
+	if want := (WhiteboardSync{Removed: 2}); s != want {
+		t.Errorf("sync = %+v, want %+v (576-2 and its arrow)", s, want)
+	}
+	nodes := docMap(doc, "nodes")
+	if got := nodes.Keys(); !slices.Equal(got, []string{"576-1"}) {
+		t.Errorf("nodes = %v, want 576-1 alone: 576-3 is out of scope", got)
+	}
+	if got := nodes.Get("576-1").(*y.YMap).Get("x"); !sameValue(got, 0) {
+		t.Errorf("576-1 x = %v, want 0 left as the web app has it", got)
+	}
 }

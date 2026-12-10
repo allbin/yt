@@ -24,8 +24,10 @@ import (
 // the REST API alone is stored but never shown.
 //
 // SyncWhiteboard closes that gap: it makes the live copy match the REST
-// API, so every yt command that changes a board calls it after its REST
-// calls. The document holds a map "nodes" of cards and a map "edges" of
+// API. Every yt command that changes a board calls it after its REST calls,
+// for what it changed only: someone moving or removing another card in the
+// web app at the same moment writes the copy before REST, and a sync of the
+// whole board would undo that. The document holds a map "nodes" of cards and a map "edges" of
 // arrows, each keyed by the card or arrow id, with the fields below.
 
 // WhiteboardSync counts what SyncWhiteboard changed in the web app's copy.
@@ -37,6 +39,17 @@ type WhiteboardSync struct {
 
 // Changed reports whether the copy differed from the board at all.
 func (s WhiteboardSync) Changed() bool { return s.Added+s.Updated+s.Removed > 0 }
+
+// SyncScope names the cards and arrows a change touched, by id. An arrow
+// that ends at a card in Cards is in scope too, so removing a card takes the
+// arrows the server removed with it.
+type SyncScope struct {
+	Cards  []string
+	Arrows []string
+}
+
+func (s *SyncScope) hasCard(id string) bool  { return s == nil || slices.Contains(s.Cards, id) }
+func (s *SyncScope) hasArrow(id string) bool { return s == nil || slices.Contains(s.Arrows, id) }
 
 // liveTimeout bounds one sync: connecting, reading the copy and storing the
 // changes.
@@ -79,9 +92,11 @@ type liveLink struct {
 	TargetCard    idRef  `json:"targetCard"`
 }
 
+// liveCanvas holds pointers so an answer without cards or links is told
+// apart from an empty board: read as empty, it would remove everything.
 type liveCanvas struct {
-	Cards []liveCard `json:"cards"`
-	Links []liveLink `json:"links"`
+	Cards *[]liveCard `json:"cards"`
+	Links *[]liveLink `json:"links"`
 }
 
 const liveFields = "cards(id,nodeType(id),label,description,showDescription,colorId,x,y,width,height," +
@@ -90,8 +105,9 @@ const liveFields = "cards(id,nodeType(id),label,description,showDescription,colo
 
 // SyncWhiteboard makes the web app's live copy of a board match its cards
 // and arrows: it adds what the copy lacks, removes what the board no longer
-// has, and updates the text, note, colour and position of the rest.
-func (c *Client) SyncWhiteboard(boardID string) (*WhiteboardSync, error) {
+// has, and updates the text, note, colour and position of the rest. A scope
+// limits it to the cards and arrows named; nil syncs the whole board.
+func (c *Client) SyncWhiteboard(boardID string, scope *SyncScope) (*WhiteboardSync, error) {
 	ticket, err := c.wsTicket()
 	if err != nil {
 		return nil, err
@@ -123,9 +139,12 @@ func (c *Client) SyncWhiteboard(boardID string) (*WhiteboardSync, error) {
 	if err := json.Unmarshal(data, &board); err != nil {
 		return nil, fmt.Errorf("parse whiteboard: %w", err)
 	}
+	if board.Cards == nil || board.Links == nil {
+		return nil, fmt.Errorf("whiteboard %s came back without its cards or arrows; the live copy is left as is", boardID)
+	}
 
 	var sync WhiteboardSync
-	if err := conn.Change(ctx, func(doc *y.Doc) { sync = reconcile(doc, board) }); err != nil {
+	if err := conn.Change(ctx, func(doc *y.Doc) { sync = reconcile(doc, board, scope) }); err != nil {
 		return nil, fmt.Errorf("update the live copy of whiteboard %s: %w", boardID, err)
 	}
 	return &sync, nil
@@ -175,15 +194,18 @@ func initialized(doc *y.Doc) bool {
 	return arr != nil && arr.GetLength() > 0 && arr.Get(0) == true
 }
 
-// reconcile changes doc to hold board's cards and arrows. It runs inside
-// one transaction.
-func reconcile(doc *y.Doc, board liveCanvas) WhiteboardSync {
+// reconcile changes the cards and arrows of doc in scope to match board's.
+// It runs inside one transaction.
+func reconcile(doc *y.Doc, board liveCanvas, scope *SyncScope) WhiteboardSync {
 	var s WhiteboardSync
 	nodes, edges := docMap(doc, "nodes"), docMap(doc, "edges")
 
 	cards := map[string]bool{}
-	for _, card := range board.Cards {
+	for _, card := range *board.Cards {
 		cards[card.ID] = true
+		if !scope.hasCard(card.ID) {
+			continue
+		}
 		want := card.fields()
 		node, ok := nodes.Get(card.ID).(*y.YMap)
 		if !ok {
@@ -203,15 +225,18 @@ func reconcile(doc *y.Doc, board liveCanvas) WhiteboardSync {
 		}
 	}
 	for _, id := range nodes.Keys() {
-		if !cards[id] {
+		if !cards[id] && scope.hasCard(id) {
 			nodes.Delete(id)
 			s.Removed++
 		}
 	}
 
 	links := map[string]bool{}
-	for _, link := range board.Links {
+	for _, link := range *board.Links {
 		links[link.ID] = true
+		if !scope.hasArrow(link.ID) && !scope.hasCard(link.SourceCard.ID) && !scope.hasCard(link.TargetCard.ID) {
+			continue
+		}
 		if _, ok := edges.Get(link.ID).(*y.YMap); ok {
 			continue
 		}
@@ -219,12 +244,27 @@ func reconcile(doc *y.Doc, board liveCanvas) WhiteboardSync {
 		s.Added++
 	}
 	for _, id := range edges.Keys() {
-		if !links[id] {
-			edges.Delete(id)
-			s.Removed++
+		if links[id] {
+			continue
 		}
+		if !scope.hasArrow(id) && !scope.touches(edges.Get(id)) {
+			continue
+		}
+		edges.Delete(id)
+		s.Removed++
 	}
 	return s
+}
+
+// touches reports whether an arrow read from the copy ends at a card in s.
+func (s *SyncScope) touches(edge any) bool {
+	m, ok := edge.(*y.YMap)
+	if !ok {
+		return false
+	}
+	source, _ := m.Get("source").(string)
+	target, _ := m.Get("target").(string)
+	return s.hasCard(source) || s.hasCard(target)
 }
 
 // setMap sets key in m to a new map holding fields.

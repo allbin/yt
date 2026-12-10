@@ -71,9 +71,13 @@ func runWhiteboardConnect(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("%s and %s are already connected (arrow %s); nothing added", from.Name(), to.Name(), a.ID)
 		}
 	}
-	err = changeBoard(client, wb, func() error {
-		_, err := client.AddArrow(wb.ID, from.ID, to.ID, wbConnectBoth)
-		return err
+	err = changeBoard(client, wb, func(scope *youtrack.SyncScope) error {
+		arrow, err := client.AddArrow(wb.ID, from.ID, to.ID, wbConnectBoth)
+		if err != nil {
+			return err
+		}
+		scope.Arrows = append(scope.Arrows, arrow.ID)
+		return nil
 	})
 	if err != nil {
 		return err
@@ -105,8 +109,9 @@ func runWhiteboardDisconnect(cmd *cobra.Command, args []string) error {
 	if len(plain) == 0 {
 		return noPlainArrow(wb, a, b, between)
 	}
-	err = changeBoard(client, wb, func() error {
+	err = changeBoard(client, wb, func(scope *youtrack.SyncScope) error {
 		for _, arrow := range plain {
+			scope.Arrows = append(scope.Arrows, arrow.ID)
 			if err := client.RemoveArrow(wb.ID, arrow.ID); err != nil {
 				return err
 			}

@@ -161,14 +161,24 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 	}
 
 	var out addedCards
-	err = changeBoard(client, wb, func() error { return addCards(cmd, client, wb, cards, from, &out) })
-	if err != nil {
+	err = changeBoard(client, wb, func(scope *youtrack.SyncScope) error {
+		err := addCards(cmd, client, wb, cards, from, &out)
+		for _, c := range out.Cards {
+			scope.Cards = append(scope.Cards, c.ID)
+		}
+		for _, a := range out.Arrows {
+			scope.Arrows = append(scope.Arrows, a.ID)
+		}
 		return err
+	})
+	// What was added is shown even when the sync failed after it, so the
+	// cards are known and not added again.
+	if jsonOutput && (err == nil || len(out.Cards) > 0) {
+		if jerr := format.JSON(cmd.OutOrStdout(), out); jerr != nil && err == nil {
+			return jerr
+		}
 	}
-	if jsonOutput {
-		return format.JSON(cmd.OutOrStdout(), out)
-	}
-	return nil
+	return err
 }
 
 // addCards adds cards to wb, from from with an arrow to each when from is
@@ -344,7 +354,11 @@ func runWhiteboardEdit(cmd *cobra.Command, args []string) error {
 		u.X, u.Y = &x, &y
 	}
 
-	if err := changeBoard(client, wb, func() error { return client.UpdateCard(wb.ID, card.ID, u) }); err != nil {
+	err = changeBoard(client, wb, func(scope *youtrack.SyncScope) error {
+		scope.Cards = append(scope.Cards, card.ID)
+		return client.UpdateCard(wb.ID, card.ID, u)
+	})
+	if err != nil {
 		return err
 	}
 	if u.Text != nil {
@@ -369,8 +383,9 @@ func runWhiteboardRemove(cmd *cobra.Command, args []string) error {
 			cards = append(cards, *c)
 		}
 	}
-	return changeBoard(client, wb, func() error {
+	return changeBoard(client, wb, func(scope *youtrack.SyncScope) error {
 		for _, c := range cards {
+			scope.Cards = append(scope.Cards, c.ID)
 			if err := client.RemoveCard(wb.ID, c.ID); err != nil {
 				return err
 			}

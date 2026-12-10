@@ -361,12 +361,14 @@ removing cards or deleting a whiteboard you did not create in this session.
 
 The web app draws a board from a live copy made when the board is first
 opened, not from the cards `yt wb <board>` reads. Every command that changes a
-board also updates that copy, so the user sees the change at once. If one
+board also updates that copy for what it changed, so the user sees the
+change at once. If one
 fails with "saved in YouTrack, but the web app does not show this change
 yet", the change is made: do not repeat it, run the `yt wb sync <board>` it
 names. When the user says the web app shows something other than
 `yt wb <board>`, run `yt wb sync <board>`: the board was changed by an older yt
-or another tool.
+or another tool. `sync` covers the whole board, so ask the user first whether
+anyone is editing it in the web app right then.
 
 Whiteboards are not in YouTrack's published API; yt uses the web app's
 endpoints. If a whiteboard command fails with a 404 or an unexpected error

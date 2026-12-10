@@ -13,8 +13,10 @@ Sync adds to the copy the cards and arrows it lacks, removes the ones the
 board no longer has, and updates the text, note, colour and position of the
 rest. Whoever has the board open sees the change at once.
 
-Commands that change a board sync it by themselves; run this to repair a
-board, or after one of them reports that the sync failed.
+Commands that change a board sync what they changed by themselves; run this
+to repair a board, or after one of them reports that the sync failed. Run it
+while no one is editing the board in the web app: a card someone is moving
+or removing that very moment can be put back as it was.
 
 ```
 yt whiteboard sync <board> [flags]
