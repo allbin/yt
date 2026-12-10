@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/allbin/yt/internal/format"
+	"github.com/allbin/yt/internal/youtrack"
 	"github.com/spf13/cobra"
 )
 
@@ -32,7 +33,8 @@ var whiteboardDeleteCmd = &cobra.Command{
 	Use:   "delete <board>",
 	Short: "Delete a whiteboard",
 	Long: `Delete a whiteboard with all its cards and arrows. It cannot be undone, so
---yes is required. The issues and articles on it, and their links, stay as
+--yes is required, and the board is named by id, URL or whole name, never a
+part of it. The issues and articles on it, and their links, stay as
 they are.`,
 	Example: `  yt whiteboard delete 579-4 --yes`,
 	Args:    cobra.ExactArgs(1),
@@ -61,7 +63,7 @@ func runWhiteboardCreate(cmd *cobra.Command, args []string) error {
 }
 
 func runWhiteboardRename(cmd *cobra.Command, args []string) error {
-	wb, client, err := whiteboardAndClient(args[0])
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchPart)
 	if err != nil {
 		return err
 	}
@@ -73,7 +75,7 @@ func runWhiteboardRename(cmd *cobra.Command, args []string) error {
 }
 
 func runWhiteboardDelete(cmd *cobra.Command, args []string) error {
-	wb, client, err := whiteboardAndClient(args[0])
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchWhole)
 	if err != nil {
 		return err
 	}

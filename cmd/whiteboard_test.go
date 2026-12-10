@@ -17,10 +17,11 @@ import (
 // accepts a second card for an issue already on the board and a second arrow
 // between the same cards.
 type fakeWhiteboards struct {
-	t      *testing.T
-	cards  []map[string]any
-	links  []map[string]any
-	nextID int
+	t         *testing.T
+	failLinks bool // POST of an arrow fails
+	cards     []map[string]any
+	links     []map[string]any
+	nextID    int
 }
 
 func newFakeWhiteboards(t *testing.T) (*fakeWhiteboards, youtrack.API) {
@@ -87,6 +88,8 @@ func (f *fakeWhiteboards) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		f.links = kept
+	case r.Method == http.MethodPost && path == board+"/links" && f.failLinks:
+		w.WriteHeader(http.StatusInternalServerError)
 	case r.Method == http.MethodPost && path == board+"/links":
 		var body map[string]any
 		f.decode(r, &body)
@@ -180,17 +183,56 @@ func TestWhiteboardConnectRefusesSecondArrow(t *testing.T) {
 }
 
 func TestWhiteboardDisconnectLeavesIssueLink(t *testing.T) {
+	tests := []struct {
+		name, linkType, wantErr string
+	}{
+		{"named link", "Depend", `yt unlink AX-1 "is required for" AX-2`},
+		// No name read back: still an issue link by its type, never deleted.
+		{"unnamed link", "", "is an issue link"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, api := newFakeWhiteboards(t)
+			a, b := f.addIssue("AX-1", 0, 0), f.addIssue("AX-2", 500, 0)
+			f.addLink(a, b, "PROTOTYPED", tt.linkType)
+			if tt.linkType == "" {
+				delete(f.links[0], "linkPrototype")
+			}
+			run := setupTest(t, api)
+
+			_, err := run("wb", "disconnect", "Plan", "AX-1", "AX-2")
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("err = %v, want %q", err, tt.wantErr)
+			}
+			if len(f.links) != 1 {
+				t.Errorf("%d arrows, want the issue link kept", len(f.links))
+			}
+		})
+	}
+}
+
+func TestWhiteboardAddReportsCardWhenArrowFails(t *testing.T) {
 	f, api := newFakeWhiteboards(t)
-	a, b := f.addIssue("AX-1", 0, 0), f.addIssue("AX-2", 500, 0)
-	f.addLink(a, b, "PROTOTYPED", "Depend")
+	f.addNote("Start", 0, 0)
+	f.failLinks = true
 	run := setupTest(t, api)
 
-	_, err := run("wb", "disconnect", "Plan", "AX-1", "AX-2")
-	if err == nil || !strings.Contains(err.Error(), `yt unlink AX-1 "is required for" AX-2`) {
-		t.Errorf("err = %v, want a pointer to yt unlink", err)
+	_, err := run("wb", "add", "Plan", "Next", "--from", "Start", "--json")
+	if err == nil || !strings.Contains(err.Error(), `added 576-102 "Next"`) || !strings.Contains(err.Error(), "yt wb connect") {
+		t.Errorf("err = %v, want the added card named with how to connect it", err)
 	}
-	if len(f.links) != 1 {
-		t.Errorf("%d arrows, want the issue link kept", len(f.links))
+}
+
+func TestWhiteboardAddRefusesEmptyFrom(t *testing.T) {
+	f, api := newFakeWhiteboards(t)
+	f.addNote("Start", 0, 0)
+	run := setupTest(t, api)
+
+	if _, err := run("wb", "add", "Plan", "Next", "--from", ""); err == nil || !strings.Contains(err.Error(), "--from is empty") {
+		t.Errorf("err = %v, want empty --from refused", err)
+	}
+	if len(f.cards) != 1 {
+		t.Errorf("%d cards, want nothing added", len(f.cards))
 	}
 }
 

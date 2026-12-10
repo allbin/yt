@@ -58,7 +58,7 @@ type API interface {
 	DeleteArticle(id string) error
 	History(id string) ([]HistoryEntry, error)
 	ListWhiteboards() ([]Whiteboard, error)
-	GetWhiteboard(ref string) (*Whiteboard, error)
+	GetWhiteboard(ref string, m Match) (*Whiteboard, error)
 	CreateWhiteboard(name string) (*Whiteboard, error)
 	RenameWhiteboard(id, name string) error
 	DeleteWhiteboard(id string) error

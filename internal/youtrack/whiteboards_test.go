@@ -15,6 +15,7 @@ func TestFindCard(t *testing.T) {
 	}}
 	tests := []struct {
 		ref     string
+		m       Match
 		want    string
 		wantErr string
 	}{
@@ -24,10 +25,13 @@ func TestFindCard(t *testing.T) {
 		{ref: "the api", want: "576-1"}, // the only card with this part
 		{ref: "migrate", wantErr: "matches 2 cards"},
 		{ref: "nothing", wantErr: "no card"},
+		// Commands that delete take no part: "Ship" must not reach "Ship v2"
+		// once "Ship" is gone.
+		{ref: "the api", m: MatchWhole, wantErr: "no card"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.ref, func(t *testing.T) {
-			c, err := wb.FindCard(tt.ref)
+			c, err := wb.FindCard(tt.ref, tt.m)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Errorf("err = %v, want %q", err, tt.wantErr)
@@ -59,5 +63,35 @@ func TestPlaceRightOfStepsDownPastTakenSpace(t *testing.T) {
 	}
 	if wb.overlaps(x, y, w, h) || y <= 132 {
 		t.Errorf("placed at %g,%g, which overlaps the issue card at 400,0", x, y)
+	}
+}
+
+func TestWhiteboardIDRefusesUnsafeReferences(t *testing.T) {
+	c := NewClient("https://ours.youtrack.cloud", "token")
+	for _, ref := range []string{
+		"https://theirs.youtrack.cloud/whiteboards/579-1", // same id names another board here
+		"  ",
+	} {
+		if id, err := c.whiteboardID(ref, MatchPart); err == nil {
+			t.Errorf("%q resolved to %s, want refused", ref, id)
+		}
+	}
+	if id, err := c.whiteboardID("https://ours.youtrack.cloud/whiteboards/579-1", MatchPart); err != nil || id != "579-1" {
+		t.Errorf("own URL = %q, %v; want 579-1", id, err)
+	}
+}
+
+func TestMatchWhiteboardRefusesSameName(t *testing.T) {
+	boards := []Whiteboard{{ID: "579-1", Name: "Plan"}, {ID: "579-2", Name: "plan"}, {ID: "579-3", Name: "Plan B"}}
+	if wb, err := MatchWhiteboard(boards, "Plan", MatchPart); err == nil {
+		t.Errorf("picked %s, want two boards named Plan refused", wb.ID)
+	}
+}
+
+func TestNoteHeightCountsLineBreaks(t *testing.T) {
+	_, oneLine := defaultSize(CardNote, "a", "")
+	_, threeLines := defaultSize(CardNote, "a\nb\nc", "")
+	if threeLines != oneLine+2*noteLineHeight {
+		t.Errorf("three short lines = %g high, want %g", threeLines, oneLine+2*noteLineHeight)
 	}
 }

@@ -2,6 +2,7 @@ package youtrack
 
 import (
 	"math"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -59,8 +60,14 @@ func defaultSize(kind CardKind, text, note string) (w, h float64) {
 	return otherCardWidth, otherCardHeight
 }
 
+// textLines counts the lines s wraps to in a note card, each line break
+// starting a new one.
 func textLines(s string) int {
-	return max(1, int(math.Ceil(float64(utf8.RuneCountInString(s))/noteLineChars)))
+	n := 0
+	for line := range strings.SplitSeq(s, "\n") {
+		n += max(1, int(math.Ceil(float64(utf8.RuneCountInString(line))/noteLineChars)))
+	}
+	return n
 }
 
 // PlaceBelow returns where a new card goes when nothing says where: under

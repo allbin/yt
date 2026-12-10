@@ -42,12 +42,12 @@ func init() {
 }
 
 // cardPair resolves two distinct cards on the board.
-func cardPair(wb *youtrack.Whiteboard, a, b string) (*youtrack.WhiteboardCard, *youtrack.WhiteboardCard, error) {
-	from, err := wb.FindCard(a)
+func cardPair(wb *youtrack.Whiteboard, a, b string, m youtrack.Match) (*youtrack.WhiteboardCard, *youtrack.WhiteboardCard, error) {
+	from, err := wb.FindCard(a, m)
 	if err != nil {
 		return nil, nil, err
 	}
-	to, err := wb.FindCard(b)
+	to, err := wb.FindCard(b, m)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -58,16 +58,16 @@ func cardPair(wb *youtrack.Whiteboard, a, b string) (*youtrack.WhiteboardCard, *
 }
 
 func runWhiteboardConnect(cmd *cobra.Command, args []string) error {
-	wb, client, err := whiteboardAndClient(args[0])
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchPart)
 	if err != nil {
 		return err
 	}
-	from, to, err := cardPair(wb, args[1], args[2])
+	from, to, err := cardPair(wb, args[1], args[2], youtrack.MatchPart)
 	if err != nil {
 		return err
 	}
 	for _, a := range wb.ArrowsBetween(from.ID, to.ID) {
-		if !a.IsIssueLink() {
+		if a.IsPlain() {
 			return fmt.Errorf("%s and %s are already connected (arrow %s); nothing added", from.Name(), to.Name(), a.ID)
 		}
 	}
@@ -83,30 +83,23 @@ func runWhiteboardConnect(cmd *cobra.Command, args []string) error {
 }
 
 func runWhiteboardDisconnect(cmd *cobra.Command, args []string) error {
-	wb, client, err := whiteboardAndClient(args[0])
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchWhole)
 	if err != nil {
 		return err
 	}
-	a, b, err := cardPair(wb, args[1], args[2])
+	a, b, err := cardPair(wb, args[1], args[2], youtrack.MatchWhole)
 	if err != nil {
 		return err
 	}
+	between := wb.ArrowsBetween(a.ID, b.ID)
 	var plain []youtrack.WhiteboardArrow
-	var link *youtrack.WhiteboardArrow
-	for _, arrow := range wb.ArrowsBetween(a.ID, b.ID) {
-		if arrow.IsIssueLink() {
-			link = &arrow
-			continue
+	for _, arrow := range between {
+		if arrow.IsPlain() {
+			plain = append(plain, arrow)
 		}
-		plain = append(plain, arrow)
-	}
-	if len(plain) == 0 && link != nil {
-		src, dst := wb.Card(link.From), wb.Card(link.To)
-		return fmt.Errorf("the arrow between %s and %s is the issue link %q; remove it with: yt unlink %s %q %s",
-			a.Name(), b.Name(), cmp.Or(link.Phrase, link.LinkType), src.Name(), cmp.Or(link.Phrase, link.LinkType), dst.Name())
 	}
 	if len(plain) == 0 {
-		return fmt.Errorf("no arrow between %s and %s", a.Name(), b.Name())
+		return noPlainArrow(wb, a, b, between)
 	}
 	for _, arrow := range plain {
 		if err := client.RemoveArrow(wb.ID, arrow.ID); err != nil {
@@ -115,4 +108,24 @@ func runWhiteboardDisconnect(cmd *cobra.Command, args []string) error {
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Disconnected %s and %s\n", a.Name(), b.Name())
 	return err
+}
+
+// noPlainArrow explains why nothing joining a and b can be disconnected: no
+// arrow at all, an issue link (removed with yt unlink), or an arrow of a type
+// yt does not know and so leaves alone.
+func noPlainArrow(wb *youtrack.Whiteboard, a, b *youtrack.WhiteboardCard, between []youtrack.WhiteboardArrow) error {
+	if len(between) == 0 {
+		return fmt.Errorf("no arrow between %s and %s", a.Name(), b.Name())
+	}
+	arrow := between[0]
+	if arrow.Type != youtrack.ArrowIssueLink {
+		return fmt.Errorf("the arrow between %s and %s is of type %q, which yt does not remove; remove it in YouTrack", a.Name(), b.Name(), arrow.Type)
+	}
+	relation := cmp.Or(arrow.Phrase, arrow.LinkType)
+	src, dst := wb.Card(arrow.From), wb.Card(arrow.To)
+	if relation == "" || src == nil || dst == nil {
+		return fmt.Errorf("the arrow between %s and %s is an issue link; remove it with yt unlink", a.Name(), b.Name())
+	}
+	return fmt.Errorf("the arrow between %s and %s is the issue link %q; remove it with: yt unlink %s %q %s",
+		a.Name(), b.Name(), relation, src.Name(), relation, dst.Name())
 }

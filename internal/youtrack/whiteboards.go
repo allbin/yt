@@ -95,16 +95,29 @@ func (c WhiteboardCard) Name() string {
 // between two issue cards: YouTrack draws it by itself when both issues are on
 // the board, and it reads From LinkType-phrase To.
 type WhiteboardArrow struct {
-	ID       string `json:"id"`
-	From     string `json:"from"` // card id
-	To       string `json:"to"`   // card id
-	Both     bool   `json:"both,omitempty"`
-	LinkType string `json:"linkType,omitempty"`
-	Phrase   string `json:"phrase,omitempty"` // e.g. "is required for"
+	ID       string    `json:"id"`
+	Type     ArrowType `json:"type"`
+	From     string    `json:"from"` // card id
+	To       string    `json:"to"`   // card id
+	LinkType string    `json:"linkType,omitempty"`
+	Phrase   string    `json:"phrase,omitempty"` // e.g. "is required for"
 }
 
-// IsIssueLink reports whether the arrow stands for an issue link.
-func (a WhiteboardArrow) IsIssueLink() bool { return a.LinkType != "" }
+// ArrowType is what an arrow is. A type the API adds later keeps its API
+// name, and counts as neither plain nor an issue link.
+type ArrowType string
+
+const (
+	ArrowOneWay    ArrowType = "one-way"
+	ArrowTwoWay    ArrowType = "two-way"
+	ArrowIssueLink ArrowType = "issue-link"
+)
+
+var arrowTypes = map[string]ArrowType{"ONE_WAY": ArrowOneWay, "TWO_WAY": ArrowTwoWay, "PROTOTYPED": ArrowIssueLink}
+
+// IsPlain reports whether the arrow is a drawing only, safe to add and remove
+// without touching any issue.
+func (a WhiteboardArrow) IsPlain() bool { return a.Type == ArrowOneWay || a.Type == ArrowTwoWay }
 
 // rawCanvas, rawCard and rawLink are the API's shapes.
 type rawCanvas struct {
@@ -192,7 +205,10 @@ func (r rawItem) entity() *CardEntity {
 }
 
 func (r rawLink) arrow() WhiteboardArrow {
-	a := WhiteboardArrow{ID: r.ID, From: r.SourceCard.ID, To: r.TargetCard.ID, Both: r.Type.ID == "TWO_WAY"}
+	a := WhiteboardArrow{ID: r.ID, Type: arrowTypes[r.Type.ID], From: r.SourceCard.ID, To: r.TargetCard.ID}
+	if a.Type == "" {
+		a.Type = ArrowType(r.Type.ID)
+	}
 	if r.LinkPrototype != nil {
 		a.LinkType = r.LinkPrototype.Name
 		a.Phrase = r.LinkPrototype.SourceToTarget
@@ -230,11 +246,22 @@ func (c *Client) ListWhiteboards() ([]Whiteboard, error) {
 // whiteboardIDPattern matches a whiteboard's id, such as 579-1.
 var whiteboardIDPattern = regexp.MustCompile(`^\d+-\d+$`)
 
+// Match says how a name or a card's text is matched.
+type Match int
+
+const (
+	// MatchPart takes a whole name first, then a part only one has.
+	MatchPart Match = iota
+	// MatchWhole takes a whole name only. Commands that delete use it, so a
+	// retry after a partial failure cannot land on a similarly named target.
+	MatchWhole
+)
+
 // GetWhiteboard finds a whiteboard by URL (https://<host>/whiteboards/579-1),
 // id (579-1) or name, and returns it with its cards and arrows. A name matches
-// case-insensitively, whole or, when only one whiteboard contains it, in part.
-func (c *Client) GetWhiteboard(ref string) (*Whiteboard, error) {
-	id, err := c.whiteboardID(ref)
+// ignoring case, as m says.
+func (c *Client) GetWhiteboard(ref string, m Match) (*Whiteboard, error) {
+	id, err := c.whiteboardID(ref, m)
 	if err != nil {
 		return nil, err
 	}
@@ -252,15 +279,13 @@ func (c *Client) GetWhiteboard(ref string) (*Whiteboard, error) {
 	return r.whiteboard(), nil
 }
 
-func (c *Client) whiteboardID(ref string) (string, error) {
+func (c *Client) whiteboardID(ref string, m Match) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", fmt.Errorf("empty whiteboard name")
+	}
 	if u, err := url.Parse(ref); err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
-		segs := strings.Split(strings.Trim(u.Path, "/"), "/")
-		for i, s := range segs {
-			if s == "whiteboards" && i+1 < len(segs) && whiteboardIDPattern.MatchString(segs[i+1]) {
-				return segs[i+1], nil
-			}
-		}
-		return "", fmt.Errorf("no whiteboard id in %q; expected a URL like https://<host>/whiteboards/579-1", ref)
+		return c.whiteboardIDFromURL(ref, u)
 	}
 	if whiteboardIDPattern.MatchString(ref) {
 		return ref, nil
@@ -269,36 +294,61 @@ func (c *Client) whiteboardID(ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	wb, err := MatchWhiteboard(boards, ref)
+	wb, err := MatchWhiteboard(boards, ref, m)
 	if err != nil {
 		return "", err
 	}
 	return wb.ID, nil
 }
 
-// MatchWhiteboard picks the whiteboard named name: a whole-name match first,
-// then the only one whose name contains it, ignoring case.
-func MatchWhiteboard(boards []Whiteboard, name string) (*Whiteboard, error) {
-	var partial []Whiteboard
-	for _, b := range boards {
-		if strings.EqualFold(b.Name, name) {
-			return &b, nil
+// whiteboardIDFromURL reads the id from a whiteboard URL of the configured
+// instance. A URL of another instance is refused: its id would name a
+// different board here.
+func (c *Client) whiteboardIDFromURL(ref string, u *url.URL) (string, error) {
+	base, err := url.Parse(c.baseURL)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(u.Host, base.Host) || !strings.HasPrefix(u.Path, base.Path+"/") {
+		return "", fmt.Errorf("%q is not on %s, the YouTrack yt is configured for", ref, c.baseURL)
+	}
+	segs := strings.Split(strings.Trim(strings.TrimPrefix(u.Path, base.Path), "/"), "/")
+	for i, s := range segs {
+		if s == "whiteboards" && i+1 < len(segs) && whiteboardIDPattern.MatchString(segs[i+1]) {
+			return segs[i+1], nil
 		}
-		if strings.Contains(strings.ToLower(b.Name), strings.ToLower(name)) {
+	}
+	return "", fmt.Errorf("no whiteboard id in %q; expected a URL like https://<host>/whiteboards/579-1", ref)
+}
+
+// MatchWhiteboard picks the whiteboard named name, ignoring case: the one
+// whose whole name it is, or with MatchPart, the only one whose name contains
+// it. Two whiteboards with the same name are refused, to be named by id.
+func MatchWhiteboard(boards []Whiteboard, name string, m Match) (*Whiteboard, error) {
+	var whole, partial []Whiteboard
+	for _, b := range boards {
+		switch {
+		case strings.EqualFold(b.Name, name):
+			whole = append(whole, b)
+		case m == MatchPart && strings.Contains(strings.ToLower(b.Name), strings.ToLower(name)):
 			partial = append(partial, b)
 		}
 	}
-	switch len(partial) {
+	found := whole
+	if len(whole) == 0 {
+		found = partial
+	}
+	switch len(found) {
 	case 1:
-		return &partial[0], nil
+		return &found[0], nil
 	case 0:
 		return nil, fmt.Errorf("no whiteboard named %q; \"yt whiteboard list\" shows the ones you can open", name)
 	}
-	names := make([]string, len(partial))
-	for i, b := range partial {
+	names := make([]string, len(found))
+	for i, b := range found {
 		names[i] = fmt.Sprintf("%s (%s)", b.Name, b.ID)
 	}
-	return nil, fmt.Errorf("%q matches %d whiteboards: %s; pass the full name or the id", name, len(partial), strings.Join(names, ", "))
+	return nil, fmt.Errorf("%q matches %d whiteboards: %s; pass the id", name, len(found), strings.Join(names, ", "))
 }
 
 // CreateWhiteboard creates a whiteboard owned by the current user, pinned to
@@ -456,9 +506,9 @@ func (c *Client) RemoveArrow(boardID, arrowID string) error {
 }
 
 // FindCard picks the card ref names: its card id (576-12), the issue or
-// article it shows (PROJ-12, PROJ-A-3), its whole text, or a part of the text
-// only one card has. Case is ignored.
-func (wb *Whiteboard) FindCard(ref string) (*WhiteboardCard, error) {
+// article it shows (PROJ-12, PROJ-A-3), its whole text, or with MatchPart a
+// part of the text only one card has. Case is ignored.
+func (wb *Whiteboard) FindCard(ref string, m Match) (*WhiteboardCard, error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, fmt.Errorf("empty card reference")
 	}
@@ -475,7 +525,7 @@ func (wb *Whiteboard) FindCard(ref string) (*WhiteboardCard, error) {
 			byEntity = append(byEntity, c)
 		case c.Text != "" && strings.EqualFold(c.Text, ref):
 			byText = append(byText, c)
-		case strings.Contains(strings.ToLower(c.Text), lower):
+		case m == MatchPart && strings.Contains(strings.ToLower(c.Text), lower):
 			byPart = append(byPart, c)
 		}
 	}

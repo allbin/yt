@@ -103,11 +103,18 @@ type addedCards struct {
 }
 
 func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
+	// An unset shell variable passed as --from "$CARD" must not fall back to
+	// another placement.
+	for _, name := range []string{"from", "at"} {
+		if f := cmd.Flags().Lookup(name); f.Changed && strings.TrimSpace(f.Value.String()) == "" {
+			return fmt.Errorf("--%s is empty", name)
+		}
+	}
 	cards, err := newCards(args[1:])
 	if err != nil {
 		return err
 	}
-	wb, client, err := whiteboardAndClient(args[0])
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchPart)
 	if err != nil {
 		return err
 	}
@@ -118,7 +125,7 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 	// from is a copy: appending the new cards may move the board's slice.
 	var from *youtrack.WhiteboardCard
 	if wbAddFrom != "" {
-		c, err := wb.FindCard(wbAddFrom)
+		c, err := wb.FindCard(wbAddFrom, youtrack.MatchPart)
 		if err != nil {
 			return err
 		}
@@ -145,7 +152,7 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 		}
 		card, err := client.AddCard(wb.ID, n)
 		if err != nil {
-			return err
+			return addFailed(out, err)
 		}
 		// Later cards are placed around this one.
 		wb.Cards = append(wb.Cards, *card)
@@ -160,7 +167,7 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 		}
 		arrow, err := client.AddArrow(wb.ID, from.ID, card.ID, false)
 		if err != nil {
-			return err
+			return addFailed(out, fmt.Errorf("arrow to card %s: %w; draw it with: yt wb connect %s %s %s", card.ID, err, wb.ID, from.ID, card.ID))
 		}
 		out.Arrows = append(out.Arrows, *arrow)
 		if !jsonOutput {
@@ -173,6 +180,19 @@ func runWhiteboardAdd(cmd *cobra.Command, args []string) error {
 		return format.JSON(w, out)
 	}
 	return nil
+}
+
+// addFailed reports a failure part way through an add, naming the cards
+// already on the board so a retry does not add them twice.
+func addFailed(done addedCards, err error) error {
+	if len(done.Cards) == 0 {
+		return err
+	}
+	ids := make([]string, len(done.Cards))
+	for i, c := range done.Cards {
+		ids[i] = cardLabel(c)
+	}
+	return fmt.Errorf("added %s, then failed: %w", strings.Join(ids, ", "), err)
 }
 
 // newCards turns the add command's text argument and flags into the cards to
@@ -246,11 +266,11 @@ func refuseDuplicates(wb *youtrack.Whiteboard, cards []youtrack.NewCard) error {
 }
 
 func runWhiteboardEdit(cmd *cobra.Command, args []string) error {
-	wb, client, err := whiteboardAndClient(args[0])
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchPart)
 	if err != nil {
 		return err
 	}
-	card, err := wb.FindCard(args[1])
+	card, err := wb.FindCard(args[1], youtrack.MatchPart)
 	if err != nil {
 		return err
 	}
@@ -291,13 +311,13 @@ func runWhiteboardEdit(cmd *cobra.Command, args []string) error {
 }
 
 func runWhiteboardRemove(cmd *cobra.Command, args []string) error {
-	wb, client, err := whiteboardAndClient(args[0])
+	wb, client, err := whiteboardAndClient(args[0], youtrack.MatchWhole)
 	if err != nil {
 		return err
 	}
 	var cards []youtrack.WhiteboardCard
 	for _, ref := range args[1:] {
-		c, err := wb.FindCard(ref)
+		c, err := wb.FindCard(ref, youtrack.MatchWhole)
 		if err != nil {
 			return err
 		}

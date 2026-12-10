@@ -113,10 +113,12 @@ func arrowLine(wb *youtrack.Whiteboard, a youtrack.WhiteboardArrow) string {
 	}
 	from, to := StyleBold.Render(name(a.From)), StyleBold.Render(name(a.To))
 	switch {
-	case a.IsIssueLink():
+	case a.Type == youtrack.ArrowIssueLink:
 		return fmt.Sprintf("%s %s %s  %s", from, cmp.Or(a.Phrase, a.LinkType), to, StyleDim.Render("(issue link)"))
-	case a.Both:
+	case a.Type == youtrack.ArrowTwoWay:
 		return from + " <-> " + to
+	case a.Type != youtrack.ArrowOneWay:
+		return fmt.Sprintf("%s -> %s  %s", from, to, StyleDim.Render("("+string(a.Type)+")"))
 	}
 	return from + " -> " + to
 }

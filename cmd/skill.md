@@ -297,7 +297,7 @@ existing issue or an existing article. `yt wb` is short for `yt whiteboard`.
 
 ```bash
 yt wb list [name] --json                    # whiteboards you can open: id, name, owner
-yt wb <board> --json                        # cards (id, kind, text, note, issue, article, x, y) and arrows (from, to, both, linkType)
+yt wb <board> --json                        # cards (id, kind, text, note, issue, article, x, y) and arrows (type, from, to, linkType)
 yt wb create "Name"
 yt wb add <board> "Text" [--note "detail"] [--plain] [--at X,Y | --from CARD]
 yt wb add <board> --issue PROJ-1 --issue PROJ-2 [--article PROJ-A-3] [--from CARD]
@@ -311,7 +311,8 @@ yt wb delete <board> --yes
 
 A board is its name (a unique part works), id (`579-1`) or URL. A card is its
 card id (`576-12`), the issue or article ID it shows, its whole text, or a
-unique part of its text.
+unique part of its text. `remove`, `disconnect` and `delete` take whole names
+and texts only, never a part.
 
 Placement: X grows right, Y grows down, and a position is the card's top-left
 corner. `--from CARD` puts the new cards right of that card, stacked down past

@@ -253,7 +253,7 @@ func (m *mockAPI) DeleteArticle(id string) error {
 }
 
 func (m *mockAPI) ListWhiteboards() ([]youtrack.Whiteboard, error)       { return nil, nil }
-func (m *mockAPI) GetWhiteboard(string) (*youtrack.Whiteboard, error)    { return nil, nil }
+func (m *mockAPI) GetWhiteboard(string, youtrack.Match) (*youtrack.Whiteboard, error)    { return nil, nil }
 func (m *mockAPI) CreateWhiteboard(string) (*youtrack.Whiteboard, error) { return nil, nil }
 func (m *mockAPI) RenameWhiteboard(string, string) error                 { return nil }
 func (m *mockAPI) DeleteWhiteboard(string) error                         { return nil }

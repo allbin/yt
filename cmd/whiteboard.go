@@ -68,7 +68,7 @@ func runWhiteboard(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	wb, err := client.GetWhiteboard(args[0])
+	wb, err := client.GetWhiteboard(args[0], youtrack.MatchPart)
 	if err != nil {
 		return err
 	}
@@ -103,13 +103,14 @@ func runWhiteboardList(cmd *cobra.Command, args []string) error {
 	return format.WhiteboardList(cmd.OutOrStdout(), boards)
 }
 
-// whiteboardAndClient resolves the board a command names.
-func whiteboardAndClient(ref string) (*youtrack.Whiteboard, youtrack.API, error) {
+// whiteboardAndClient resolves the board a command names, matching its name
+// as m says.
+func whiteboardAndClient(ref string, m youtrack.Match) (*youtrack.Whiteboard, youtrack.API, error) {
 	client, err := apiFactory()
 	if err != nil {
 		return nil, nil, err
 	}
-	wb, err := client.GetWhiteboard(ref)
+	wb, err := client.GetWhiteboard(ref, m)
 	if err != nil {
 		return nil, nil, err
 	}
