@@ -62,24 +62,29 @@ func TestAddIssueToSprint(t *testing.T) {
 	}
 }
 
+// The sprint-issue endpoint takes only the database id; a readable one is
+// answered with 404 "Entity with id KOM-29 not found".
 func TestRemoveIssueFromSprint(t *testing.T) {
-	var gotPath, gotMethod string
+	var deleted string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotMethod = r.Method
-		w.WriteHeader(http.StatusOK)
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/issues/KOM-29":
+			_, _ = io.WriteString(w, `{"id":"2-9011"}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/agiles/A1/sprints/S1/issues/2-9011":
+			deleted = r.URL.Path
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":"Not Found","error_description":"Entity with id KOM-29 not found"}`)
+		}
 	}))
 	defer srv.Close()
 
 	client := NewClient(srv.URL, "token")
-	if err := client.RemoveIssueFromSprint("A1", "S1", "AX-812"); err != nil {
+	if err := client.RemoveIssueFromSprint("A1", "S1", "KOM-29"); err != nil {
 		t.Fatal(err)
 	}
-	if gotMethod != http.MethodDelete {
-		t.Errorf("method = %s, want DELETE", gotMethod)
-	}
-	if gotPath != "/api/agiles/A1/sprints/S1/issues/AX-812" {
-		t.Errorf("path = %q", gotPath)
+	if deleted == "" {
+		t.Error("no DELETE by database id")
 	}
 }
 

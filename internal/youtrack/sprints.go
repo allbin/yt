@@ -53,10 +53,17 @@ func (c *Client) AddIssueToSprint(agileID, sprintID, idReadable string) error {
 	return nil
 }
 
-// RemoveIssueFromSprint removes an issue from a board's sprint.
+// RemoveIssueFromSprint removes an issue from a board's sprint. issueID may be
+// readable (KOM-29): the endpoint takes only the database id (2-9011) and
+// answers a readable one with "Entity with id KOM-29 not found", so it is
+// looked up first.
 func (c *Client) RemoveIssueFromSprint(agileID, sprintID, issueID string) error {
+	dbID, err := c.issueDatabaseID(issueID)
+	if err != nil {
+		return fmt.Errorf("remove %s from sprint: %w", issueID, err)
+	}
 	path := fmt.Sprintf("/api/agiles/%s/sprints/%s/issues/%s",
-		url.PathEscape(agileID), url.PathEscape(sprintID), url.PathEscape(issueID))
+		url.PathEscape(agileID), url.PathEscape(sprintID), url.PathEscape(dbID))
 	if err := c.delete(path); err != nil {
 		return fmt.Errorf("remove %s from sprint: %w", issueID, err)
 	}

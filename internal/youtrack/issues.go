@@ -36,6 +36,28 @@ func (c *Client) GetIssue(id string) (*Issue, error) {
 	return &issue, nil
 }
 
+// issueDatabaseID returns an issue's database id (2-9011) for endpoints that
+// reject the readable one (KOM-29). A database id is returned as given.
+func (c *Client) issueDatabaseID(id string) (string, error) {
+	if boardIDPattern.MatchString(id) {
+		return id, nil
+	}
+	data, err := c.get("/api/issues/"+url.PathEscape(id), url.Values{"fields": {"id"}})
+	if err != nil {
+		return "", fmt.Errorf("look up %s: %w", id, err)
+	}
+	var ref struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &ref); err != nil {
+		return "", fmt.Errorf("parse %s: %w", id, err)
+	}
+	if ref.ID == "" {
+		return "", fmt.Errorf("look up %s: no database id in the response", id)
+	}
+	return ref.ID, nil
+}
+
 // UpdateIssueFields writes core fields (summary, description) and custom
 // fields in one request, so the server applies all or none of them.
 func (c *Client) UpdateIssueFields(id string, core map[string]string, custom []FieldUpdate) error {
