@@ -13,7 +13,9 @@ Use --field "Name=Value" to set any custom field; --state, --type,
 --priority, --assignee and --subsystem are shorthands for those fields. Repeat --field
 with the same name to set several values on a multi-value field. Values are
 checked against the project's allowed values ("yt project fields PROJ") and
-sent with the create request, so a bad value creates nothing.
+sent with the create request, so a bad value creates nothing. A field the
+project requires and gives no default (often State) must be set; leaving it
+out is an error that names the flag and the allowed values.
 
 Use --tag to tag the issue. Tags match as on update: the exact name first,
 then a case-insensitive match when only one tag has it; a name with no tag is

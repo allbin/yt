@@ -21,6 +21,7 @@ type mockAPI struct {
 	stateSet       string
 	updatedFields  map[string]string
 	updateErr      error
+	createErr      error
 	fieldValues    []youtrack.BundleValue
 	fieldNames     []string
 	projectFields  []youtrack.ProjectField
@@ -100,6 +101,9 @@ func (m *mockAPI) CreateIssue(n youtrack.NewIssue) (*youtrack.Issue, error) {
 	m.createdDescription = n.Description
 	m.createdFields = n.Fields
 	m.createdTagIDs = n.TagIDs
+	if m.createErr != nil {
+		return nil, m.createErr
+	}
 	return &youtrack.Issue{IDReadable: "PROJ-999", Summary: n.Summary}, nil
 }
 

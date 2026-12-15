@@ -41,7 +41,9 @@ Use --field "Name=Value" to set any custom field; --state, --type,
 --priority, --assignee and --subsystem are shorthands for those fields. Repeat --field
 with the same name to set several values on a multi-value field. Values are
 checked against the project's allowed values ("yt project fields PROJ") and
-sent with the create request, so a bad value creates nothing.
+sent with the create request, so a bad value creates nothing. A field the
+project requires and gives no default (often State) must be set; leaving it
+out is an error that names the flag and the allowed values.
 
 Use --tag to tag the issue. Tags match as on update: the exact name first,
 then a case-insensitive match when only one tag has it; a name with no tag is
@@ -174,7 +176,7 @@ func runIssueCreate(cmd *cobra.Command, args []string) error {
 		TagIDs:      tagIDs(tags.found),
 	})
 	if err != nil {
-		return err
+		return explainRequiredField(client, err)
 	}
 
 	// From here on the issue exists. A failed step still prints it and names
@@ -221,6 +223,45 @@ func createFieldUpdates(cmd *cobra.Command, client youtrack.API) ([]youtrack.Fie
 		return nil, err
 	}
 	return fieldUpdates(client, schema, fieldChanges{set: args}, nil)
+}
+
+// fieldFlags maps a field to the create flag that sets it.
+var fieldFlags = map[string]string{
+	"state":     "--state",
+	"type":      "--type",
+	"priority":  "--priority",
+	"assignee":  "--assignee",
+	"subsystem": "--subsystem",
+}
+
+// explainRequiredField rewrites the server's "State is required", which a
+// project gives for a field that cannot be empty and has no default, into
+// which flag sets it and what it takes. Any other error is returned as is.
+func explainRequiredField(client youtrack.API, err error) error {
+	var apiErr *youtrack.APIError
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+	name, ok := strings.CutSuffix(apiErr.Message(), " is required")
+	if !ok || name == "" {
+		return err
+	}
+	pass := fmt.Sprintf(`--field "%s=<value>"`, name)
+	if flag, ok := fieldFlags[strings.ToLower(name)]; ok {
+		pass = fmt.Sprintf(`%s <value> or %s`, flag, pass)
+	}
+	allowed := fmt.Sprintf(`"yt project fields %s" lists its values`, createProject)
+	if schema, serr := client.ListProjectFields(createProject); serr == nil {
+		if f := findField(schema, name); f != nil && len(f.Values) > 0 {
+			names := make([]string, len(f.Values))
+			for i, v := range f.Values {
+				names[i] = v.Name
+			}
+			allowed = "allowed: " + strings.Join(names, ", ")
+		}
+	}
+	return fmt.Errorf("create issue: %s is required in project %s: pass %s; %s; nothing was created",
+		name, createProject, pass, allowed)
 }
 
 // linkArg is a resolved --link: the relation phrase and its target.

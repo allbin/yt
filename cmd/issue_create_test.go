@@ -191,3 +191,17 @@ func TestRunIssueCreateInvalidFieldCreatesNothing(t *testing.T) {
 	}
 }
 
+func TestRunIssueCreateRequiredFieldNamesFlagAndValues(t *testing.T) {
+	mock := &mockAPI{
+		projectFields: hkSchema(),
+		createErr: &youtrack.APIError{StatusCode: 400,
+			Body: `{"error":"bad_request","error_description":"State is required"}`},
+	}
+	run := setupTest(t, mock)
+
+	_, err := run("issue", "create", "-p", "KOM", "-s", "Plan", "--type", "Task")
+	want := `State is required in project KOM: pass --state <value> or --field "State=<value>"; allowed: Open, In Progress, Done`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+}

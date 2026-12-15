@@ -170,6 +170,10 @@ only long flags (`--state`, `--type`, `--priority`); on `create`, `-p` is the
 project and `-t` a tag. Before v0.4.0, `update -s` set the state: a summary
 equal to a State value is refused unless `--state` is also given.
 
+A project can require a field that has no default, often State. `create`
+without it fails with the flag to pass and the allowed values; nothing is
+created.
+
 A value missing from a field's bundle must be added before it can be set.
 Bundles are often shared across projects and need admin rights, so ask before
 adding:
