@@ -190,3 +190,4 @@ func TestRunIssueCreateInvalidFieldCreatesNothing(t *testing.T) {
 		t.Error("issue was created despite the invalid --field")
 	}
 }
+

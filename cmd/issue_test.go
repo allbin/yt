@@ -128,7 +128,7 @@ func TestRunIssueUpdateSummary(t *testing.T) {
 	}
 	run := setupTest(t, mock)
 
-	out, err := run("issue", "update", "PROJ-123", "-S", "New title")
+	out, err := run("issue", "update", "PROJ-123", "-s", "New title")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -140,6 +140,24 @@ func TestRunIssueUpdateSummary(t *testing.T) {
 	}
 	if !strings.Contains(out, "PROJ-123") {
 		t.Errorf("output missing issue ID: %s", out)
+	}
+}
+
+func TestRunIssueUpdateDeprecatedSummaryShorthand(t *testing.T) {
+	mock := &mockAPI{
+		issue: &youtrack.Issue{IDReadable: "PROJ-123", Summary: "New title"},
+	}
+	run := setupTest(t, mock)
+
+	out, err := run("issue", "update", "PROJ-123", "-S", "New title")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mock.updatedFields["summary"] != "New title" {
+		t.Errorf("summary = %q, want %q", mock.updatedFields["summary"], "New title")
+	}
+	if !strings.Contains(out, "-S has been deprecated, use -s or --summary") {
+		t.Errorf("no deprecation warning in output: %s", out)
 	}
 }
 
@@ -186,7 +204,7 @@ func TestRunIssueUpdateStateOnly(t *testing.T) {
 	}
 	run := setupTest(t, mock)
 
-	out, err := run("issue", "update", "PROJ-123", "-s", "in progress")
+	out, err := run("issue", "update", "PROJ-123", "--state", "in progress")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -209,7 +227,7 @@ func TestRunIssueUpdateSummaryStateAndFieldsInOneWrite(t *testing.T) {
 
 	mock.issueFields = hkSchema()
 	mock.currentUser = &youtrack.User{Login: "jdoe"}
-	_, err := run("issue", "update", "PROJ-123", "-S", "New title", "-s", "In Progress", "-a", "me")
+	_, err := run("issue", "update", "PROJ-123", "-s", "New title", "--state", "In Progress", "-a", "me")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -221,6 +239,24 @@ func TestRunIssueUpdateSummaryStateAndFieldsInOneWrite(t *testing.T) {
 		{Type: "SingleUserIssueCustomField", Name: "Assignee", Value: map[string]any{"login": "jdoe"}},
 	}
 	assertFields(t, mock.setFields, want)
+}
+
+// Before v0.4.0, update's -s set the state; a state name given to -s now is
+// refused rather than written as the summary.
+func TestRunIssueUpdateRefusesStateAsSummary(t *testing.T) {
+	mock := &mockAPI{
+		issue:       &youtrack.Issue{IDReadable: "PROJ-123", Summary: "Test"},
+		issueFields: hkSchema(),
+	}
+	run := setupTest(t, mock)
+
+	_, err := run("issue", "update", "PROJ-123", "-s", "in progress")
+	if err == nil || !strings.Contains(err.Error(), `use --state "In Progress"`) {
+		t.Fatalf("err = %v, want a pointer to --state", err)
+	}
+	if mock.updatedFields != nil || mock.setFields != nil {
+		t.Errorf("wrote summary %v, fields %v; want nothing", mock.updatedFields, mock.setFields)
+	}
 }
 
 func TestRunIssueUpdateNoFlags(t *testing.T) {

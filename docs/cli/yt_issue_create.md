@@ -9,8 +9,8 @@ short name and summary. Optionally accepts a description.
 
 The created issue is displayed after creation.
 
-Use --field "Name=Value" to set any custom field; --type, --priority,
---assignee and --subsystem are shorthands for those fields. Repeat --field
+Use --field "Name=Value" to set any custom field; --state, --type,
+--priority, --assignee and --subsystem are shorthands for those fields. Repeat --field
 with the same name to set several values on a multi-value field. Values are
 checked against the project's allowed values ("yt project fields PROJ") and
 sent with the create request, so a bad value creates nothing.
@@ -59,6 +59,9 @@ yt issue create [flags]
   # read the description from stdin
   cat notes.md | yt issue create -p PROJ -s "Big writeup" -d -
 
+  # set the state, for a project that requires one
+  yt issue create -p PROJ -s "Plan the API" --state Submitted
+
   # set type and subsystem (quote multi-word values)
   yt issue create -p PROJ -s "Fix API auth" --type "User Story" --subsystem "Management UI"
 
@@ -90,7 +93,7 @@ yt issue create [flags]
 ### Options
 
 ```
-      --assignee string      set assignee (supports 'me')
+  -a, --assignee string      set assignee (supports 'me')
       --board string         add the issue to this agile board (name, id or URL)
       --create-tag           create --tag names that do not exist yet
   -d, --description string   issue description (@file or - for stdin)
@@ -102,6 +105,7 @@ yt issue create [flags]
       --priority string      set priority
   -p, --project string       project short name (required)
       --sprint string        sprint for --board (default: current)
+      --state string         set issue state
       --subsystem string     set subsystem
   -s, --summary string       issue summary (required)
   -t, --tag stringArray      add tag (repeatable)

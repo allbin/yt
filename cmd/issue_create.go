@@ -15,6 +15,7 @@ var (
 	createSummary     string
 	createDescription string
 	createSubsystem   string
+	createState       string
 	createType        string
 	createPriority    string
 	createAssignee    string
@@ -36,8 +37,8 @@ short name and summary. Optionally accepts a description.
 
 The created issue is displayed after creation.
 
-Use --field "Name=Value" to set any custom field; --type, --priority,
---assignee and --subsystem are shorthands for those fields. Repeat --field
+Use --field "Name=Value" to set any custom field; --state, --type,
+--priority, --assignee and --subsystem are shorthands for those fields. Repeat --field
 with the same name to set several values on a multi-value field. Values are
 checked against the project's allowed values ("yt project fields PROJ") and
 sent with the create request, so a bad value creates nothing.
@@ -78,6 +79,9 @@ workflow. When --board is also given it overrides the parent's board.`,
   # read the description from stdin
   cat notes.md | yt issue create -p PROJ -s "Big writeup" -d -
 
+  # set the state, for a project that requires one
+  yt issue create -p PROJ -s "Plan the API" --state Submitted
+
   # set type and subsystem (quote multi-word values)
   yt issue create -p PROJ -s "Fix API auth" --type "User Story" --subsystem "Management UI"
 
@@ -112,10 +116,11 @@ func init() {
 	createCmd.Flags().StringVarP(&createProject, "project", "p", "", "project short name (required)")
 	createCmd.Flags().StringVarP(&createSummary, "summary", "s", "", "issue summary (required)")
 	createCmd.Flags().StringVarP(&createDescription, "description", "d", "", "issue description (@file or - for stdin)")
+	createCmd.Flags().StringVar(&createState, "state", "", "set issue state")
 	createCmd.Flags().StringVar(&createSubsystem, "subsystem", "", "set subsystem")
 	createCmd.Flags().StringVar(&createType, "type", "", "set issue type")
 	createCmd.Flags().StringVar(&createPriority, "priority", "", "set priority")
-	createCmd.Flags().StringVar(&createAssignee, "assignee", "", "set assignee (supports 'me')")
+	createCmd.Flags().StringVarP(&createAssignee, "assignee", "a", "", "set assignee (supports 'me')")
 	createCmd.Flags().StringArrayVarP(&createTags, "tag", "t", nil, "add tag (repeatable)")
 	createCmd.Flags().BoolVar(&createCreateTag, "create-tag", false, "create --tag names that do not exist yet")
 	createCmd.Flags().StringArrayVar(&createFields, "field", nil, `set custom field as "Name=Value" (repeatable)`)
@@ -128,6 +133,7 @@ func init() {
 	_ = createCmd.MarkFlagRequired("project")
 	_ = createCmd.MarkFlagRequired("summary")
 
+	_ = createCmd.RegisterFlagCompletionFunc("state", completeProjectFieldValues("State"))
 	_ = createCmd.RegisterFlagCompletionFunc("subsystem", completeProjectFieldValues("Subsystem"))
 	_ = createCmd.RegisterFlagCompletionFunc("type", completeProjectFieldValues("Type"))
 	_ = createCmd.RegisterFlagCompletionFunc("priority", completeProjectFieldValues("Priority"))
@@ -201,6 +207,7 @@ func createFieldUpdates(cmd *cobra.Command, client youtrack.API) ([]youtrack.Fie
 		return nil, err
 	}
 	args := append(flagFieldArgs(cmd.Flags(),
+		[2]string{"state", "State"},
 		[2]string{"type", "Type"},
 		[2]string{"priority", "Priority"},
 		[2]string{"assignee", "Assignee"},

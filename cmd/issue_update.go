@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/allbin/yt/internal/format"
 	"github.com/allbin/yt/internal/youtrack"
@@ -57,24 +58,30 @@ which avoids shell mangling of multi-line text.
 
 Use --board (with optional --sprint) to also place the issue on an agile board.
 
-After a successful update the issue is fetched and displayed.`,
+After a successful update the issue is fetched and displayed.
+
+-s is the summary, as on "yt issue create"; the state has only --state.
+Before v0.4.0, -s set the state and -S the summary. So that a script written
+for the old flags does not retitle an issue to a state's name, a summary equal
+to one of the issue's State values is refused unless --state is also given.
+-S, -p (priority) and -t (type) still work but are deprecated.`,
 	Example: `  # set state
-  yt issue update PROJ-123 -s "In Progress"
+  yt issue update PROJ-123 --state "In Progress"
 
   # update summary
-  yt issue update PROJ-123 -S "New title"
+  yt issue update PROJ-123 -s "New title"
 
   # update description
   yt issue update PROJ-123 -d "Updated description"
 
   # set assignee and priority
-  yt issue update PROJ-123 -a me -p Critical
+  yt issue update PROJ-123 -a me --priority Critical
 
   # set type
-  yt issue update PROJ-123 -t Bug
+  yt issue update PROJ-123 --type Bug
 
   # set a multi-word value
-  yt issue update PROJ-123 -t "User Story"
+  yt issue update PROJ-123 --type "User Story"
 
   # set subsystem
   yt issue update PROJ-123 --subsystem "Management UI"
@@ -107,19 +114,26 @@ After a successful update the issue is fetched and displayed.`,
   yt issue update AX-812 --board AllTix
 
   # several changes at once
-  yt issue update PROJ-123 -S "New title" -s "In Progress" -a me`,
+  yt issue update PROJ-123 -s "New title" --state "In Progress" -a me`,
 	Args: cobra.ExactArgs(1),
 	RunE: runIssueUpdate,
 }
 
 func init() {
 	issueCmd.AddCommand(updateCmd)
-	updateCmd.Flags().StringVarP(&updateState, "state", "s", "", "set issue state")
+	updateCmd.Flags().StringVar(&updateState, "state", "", "set issue state")
 	updateCmd.Flags().StringVarP(&updateAssignee, "assignee", "a", "", "set assignee (supports 'me')")
 	updateCmd.Flags().StringVarP(&updatePriority, "priority", "p", "", "set priority")
 	updateCmd.Flags().StringVarP(&updateType, "type", "t", "", "set issue type")
 	updateCmd.Flags().StringVar(&updateSubsystem, "subsystem", "", "set subsystem, replacing current values (see --add-field)")
-	updateCmd.Flags().StringVarP(&updateSummary, "summary", "S", "", "set issue summary")
+	updateCmd.Flags().StringVarP(&updateSummary, "summary", "s", "", "set issue summary")
+	// -S was the summary before -s took it over from --state; it lives on as
+	// a hidden, deprecated alias.
+	updateCmd.Flags().StringVarP(&updateSummary, summaryAlias, "S", "", "set issue summary")
+	_ = updateCmd.Flags().MarkHidden(summaryAlias)
+	_ = updateCmd.Flags().MarkShorthandDeprecated(summaryAlias, "use -s or --summary")
+	_ = updateCmd.Flags().MarkShorthandDeprecated("priority", "use --priority (on create, -p is the project)")
+	_ = updateCmd.Flags().MarkShorthandDeprecated("type", "use --type (on create, -t is a tag)")
 	updateCmd.Flags().StringVarP(&updateDescription, "description", "d", "", "set issue description")
 	updateCmd.Flags().StringArrayVar(&updateTags, "tag", nil, "add tag (repeatable)")
 	updateCmd.Flags().StringArrayVar(&updateRemoveTags, "remove-tag", nil, "remove tag (repeatable)")
@@ -139,6 +153,9 @@ func init() {
 	_ = updateCmd.RegisterFlagCompletionFunc("remove-field", completeFieldFlag(true))
 }
 
+// summaryAlias is the hidden flag behind the deprecated -S.
+const summaryAlias = "summary-S"
+
 func runIssueUpdate(cmd *cobra.Command, args []string) error {
 	id := args[0]
 
@@ -149,7 +166,7 @@ func runIssueUpdate(cmd *cobra.Command, args []string) error {
 
 	// REST API: summary and description
 	restFields := make(map[string]string)
-	if cmd.Flags().Changed("summary") {
+	if cmd.Flags().Changed("summary") || cmd.Flags().Changed(summaryAlias) {
 		restFields["summary"] = updateSummary
 	}
 	if cmd.Flags().Changed("description") {
@@ -173,9 +190,21 @@ func runIssueUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	// Resolved before any write, so a bad value changes nothing.
+	var schema []youtrack.ProjectField
+	summary, summaryChanged := restFields["summary"]
+	if !changes.empty() || summaryChanged {
+		if schema, err = client.ListIssueFields(id); err != nil {
+			return err
+		}
+	}
+	if summaryChanged && !cmd.Flags().Changed("state") {
+		if err := refuseStateAsSummary(schema, summary); err != nil {
+			return err
+		}
+	}
 	var updates []youtrack.FieldUpdate
 	if !changes.empty() {
-		if updates, err = resolveUpdateFields(client, id, changes); err != nil {
+		if updates, err = resolveUpdateFields(client, id, schema, changes); err != nil {
 			return err
 		}
 	}
@@ -251,13 +280,28 @@ func updateFieldChanges(cmd *cobra.Command) (fieldChanges, error) {
 	return fieldChanges{set: append(shorthands, set...), add: add, remove: remove}, nil
 }
 
+// refuseStateAsSummary refuses a summary that names one of the issue's State
+// values: before v0.4.0, update's -s set the state, so this is most likely an
+// old script or habit, and writing it would retitle the issue.
+func refuseStateAsSummary(schema []youtrack.ProjectField, summary string) error {
+	state := findField(schema, "State")
+	if state == nil {
+		return nil
+	}
+	for _, v := range state.Values {
+		if strings.EqualFold(v.Name, strings.TrimSpace(summary)) {
+			return fmt.Errorf("%q is a State value, but -s sets the summary (before v0.4.0 it set the state); "+
+				"to change the state, use --state %q; to retitle the issue to it anyway, also pass --state",
+				summary, v.Name)
+		}
+	}
+	return nil
+}
+
 // resolveUpdateFields resolves changes against the issue's fields. The issue
 // is read only when add or remove need its current values.
-func resolveUpdateFields(client youtrack.API, id string, changes fieldChanges) ([]youtrack.FieldUpdate, error) {
-	schema, err := client.ListIssueFields(id)
-	if err != nil {
-		return nil, err
-	}
+func resolveUpdateFields(client youtrack.API, id string, schema []youtrack.ProjectField, changes fieldChanges) ([]youtrack.FieldUpdate, error) {
+	var err error
 	var issue *youtrack.Issue
 	current := func(name string) []string {
 		for _, cf := range issue.CustomFields {

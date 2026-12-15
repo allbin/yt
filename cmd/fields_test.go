@@ -113,8 +113,8 @@ func TestRunIssueUpdateBadValueWritesNothing(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{"unknown_value", []string{"-S", "New title", "-t", "Story"}, `Type has no value "Story"; allowed: Bug, Task, User Story`},
-		{"unknown_field", []string{"-S", "New title", "--field", "Severity=High"}, `no field "Severity"`},
+		{"unknown_value", []string{"-s", "New title", "--type", "Story"}, `Type has no value "Story"; allowed: Bug, Task, User Story`},
+		{"unknown_field", []string{"-s", "New title", "--field", "Severity=High"}, `no field "Severity"`},
 		{"two_values_single_field", []string{"--field", "Type=Bug", "--field", "Type=Task"}, "Type takes a single value"},
 	}
 	for _, tt := range tests {

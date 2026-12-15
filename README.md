@@ -33,7 +33,7 @@ yt issue
 
 # Create, update, comment
 yt issue create -p PROJ -s "Fix login bug"
-yt issue update PROJ-123 -s "In Progress" -a me
+yt issue update PROJ-123 --state "In Progress" -a me
 yt issue comment PROJ-123 -m "Started working on this"
 
 # List and filter issues

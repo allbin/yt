@@ -24,6 +24,7 @@ func setupTest(t *testing.T, api youtrack.API) func(args ...string) (string, err
 		createSummary = ""
 		createDescription = ""
 		createSubsystem = ""
+		createState = ""
 		createType = ""
 		createPriority = ""
 		createAssignee = ""

@@ -132,8 +132,8 @@ under another parent.
 ## Creating and updating issues
 
 ```bash
-yt issue create --json -p PROJ -s "Summary" [-d "Description"]
-yt issue update <ID> --json [-s state] [-a assignee] [--tag x] [--field "Name=Value"]
+yt issue create --json -p PROJ -s "Summary" [-d "Description"] [--state X] [--type X]
+yt issue update <ID> --json [-s "Summary"] [--state X] [-a assignee] [--tag x] [--field "Name=Value"]
 yt issue comment <ID> -m "text"
 yt issue comment edit <ID> <commentID> -m "text"   # replaces the whole text
 yt issue comment delete <ID> <commentID> --yes
@@ -162,8 +162,13 @@ not syntax here and are refused. On a multi-value field (`owned[]`, `enum[]`), r
 current values, and so do `--subsystem` and the other shorthands. To keep
 existing values, use `--add-field "Name=Value"` / `--remove-field` on `update`.
 `--field "Name="` clears a field. Summary, description, state and fields are
-saved in one request, so a rejected value changes nothing. On `create`, `-t`
-is `--tag`; the type is `--type`.
+saved in one request, so a rejected value changes nothing.
+
+Short flags mean the same on `create` and `update`: `-s` is the summary,
+`-d` the description, `-a` the assignee. The state, type and priority have
+only long flags (`--state`, `--type`, `--priority`); on `create`, `-p` is the
+project and `-t` a tag. Before v0.4.0, `update -s` set the state: a summary
+equal to a State value is refused unless `--state` is also given.
 
 A value missing from a field's bundle must be added before it can be set.
 Bundles are often shared across projects and need admin rights, so ask before
@@ -206,7 +211,7 @@ board and sprint. Other links can be added on creation with repeatable
 linking. Both are overridden by an explicit `--board`/`--sprint`.
 
 `yt issue state` and `yt issue view` open an interactive picker and viewer for a
-human. To change a state non-interactively, use `yt issue update -s`.
+human. To change a state non-interactively, use `yt issue update <ID> --state X`.
 
 ## Linking issues
 

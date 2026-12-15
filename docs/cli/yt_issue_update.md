@@ -34,6 +34,12 @@ Use --board (with optional --sprint) to also place the issue on an agile board.
 
 After a successful update the issue is fetched and displayed.
 
+-s is the summary, as on "yt issue create"; the state has only --state.
+Before v0.4.0, -s set the state and -S the summary. So that a script written
+for the old flags does not retitle an issue to a state's name, a summary equal
+to one of the issue's State values is refused unless --state is also given.
+-S, -p (priority) and -t (type) still work but are deprecated.
+
 ```
 yt issue update <id> [flags]
 ```
@@ -42,22 +48,22 @@ yt issue update <id> [flags]
 
 ```
   # set state
-  yt issue update PROJ-123 -s "In Progress"
+  yt issue update PROJ-123 --state "In Progress"
 
   # update summary
-  yt issue update PROJ-123 -S "New title"
+  yt issue update PROJ-123 -s "New title"
 
   # update description
   yt issue update PROJ-123 -d "Updated description"
 
   # set assignee and priority
-  yt issue update PROJ-123 -a me -p Critical
+  yt issue update PROJ-123 -a me --priority Critical
 
   # set type
-  yt issue update PROJ-123 -t Bug
+  yt issue update PROJ-123 --type Bug
 
   # set a multi-word value
-  yt issue update PROJ-123 -t "User Story"
+  yt issue update PROJ-123 --type "User Story"
 
   # set subsystem
   yt issue update PROJ-123 --subsystem "Management UI"
@@ -90,7 +96,7 @@ yt issue update <id> [flags]
   yt issue update AX-812 --board AllTix
 
   # several changes at once
-  yt issue update PROJ-123 -S "New title" -s "In Progress" -a me
+  yt issue update PROJ-123 -s "New title" --state "In Progress" -a me
 ```
 
 ### Options
@@ -103,15 +109,15 @@ yt issue update <id> [flags]
   -d, --description string         set issue description
       --field stringArray          set custom field as "Name=Value" (repeatable)
   -h, --help                       help for update
-  -p, --priority string            set priority
+      --priority string            set priority
       --remove-field stringArray   remove a value from a multi-value field, as "Name=Value" (repeatable)
       --remove-tag stringArray     remove tag (repeatable)
       --sprint string              sprint for --board (default: current)
-  -s, --state string               set issue state
+      --state string               set issue state
       --subsystem string           set subsystem, replacing current values (see --add-field)
-  -S, --summary string             set issue summary
+  -s, --summary string             set issue summary
       --tag stringArray            add tag (repeatable)
-  -t, --type string                set issue type
+      --type string                set issue type
 ```
 
 ### Options inherited from parent commands
